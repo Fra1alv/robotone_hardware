@@ -37,7 +37,9 @@ diff_drive_controller:
     # in 'velocity' mode they come from the encoders.
     open_loop: false
     position_feedback: true
-    enable_odom_tf: false  # robot_localization (ekf.yaml) publishes odom -> base_link
+    # The real robot has no IMU yet, so the controller publishes odom -> base_link itself.
+    # Run SLAM with ekf:=false. Set this to false if robot_localization (ekf.yaml) runs.
+    enable_odom_tf: true
     cmd_vel_timeout: 0.5   # stop if teleop/Nav2 stop publishing
     # Conservative limits for first runs on the real robot. Raise them once it drives well.
     linear.x.max_velocity: 0.35  # left side tops out at ~0.40 m/s (QPPS 1500)
