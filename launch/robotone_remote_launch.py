@@ -24,6 +24,10 @@ def generate_launch_description():
     teleop_launch_file = PathJoinSubstitution([
         FindPackageShare('robotone_teleop'), 'launch', 'robotone_teleop_launch.py'])
 
+    # Real-robot joystick speeds; the simulation uses robotone_teleop's own file.
+    teleop_config_path = PathJoinSubstitution([
+        FindPackageShare('robotone_hardware'), 'config', 'robotone_teleop.yaml'])
+
     rviz_config_path = PathJoinSubstitution([
         FindPackageShare('robotone_visualization'), 'rviz', 'robotone_config.rviz'])
 
@@ -33,7 +37,23 @@ def generate_launch_description():
     ])
 
     ld.add_action(IncludeLaunchDescription(PythonLaunchDescriptionSource(joystick_launch_file)))
-    ld.add_action(IncludeLaunchDescription(PythonLaunchDescriptionSource(teleop_launch_file)))
+    ld.add_action(IncludeLaunchDescription(
+        PythonLaunchDescriptionSource(teleop_launch_file),
+        launch_arguments={'config_path': teleop_config_path}.items(),
+    ))
+    # The only publisher to the controller: the joystick always wins over Nav2.
+    ld.add_action(Node(
+        package='robotone_hardware',
+        executable='cmd_vel_arbiter.py',
+        name='cmd_vel_arbiter',
+        output='screen',
+        remappings=[
+            ('joy', '/robotone_joystick'),
+            ('cmd_vel_joy', '/cmd_vel_joy'),
+            ('cmd_vel_nav', '/cmd_vel_nav'),
+            ('cmd_vel_out', '/diff_drive_controller/cmd_vel'),
+        ],
+    ))
     ld.add_action(Node(
         package='rviz2',
         executable='rviz2',

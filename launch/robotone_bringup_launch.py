@@ -8,7 +8,7 @@ from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import Command, LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
-from launch_ros.substitutions import FindPackageShare
+from launch_ros.substitutions import FindPackagePrefix, FindPackageShare
 
 
 def generate_launch_description():
@@ -21,6 +21,10 @@ def generate_launch_description():
     lidar_config_path = PathJoinSubstitution([
         FindPackageShare('robotone_hardware'), 'config', 'ydlidar_x4.yaml'])
 
+    lidar_motor_start = PathJoinSubstitution([
+        FindPackagePrefix('robotone_hardware'), 'lib', 'robotone_hardware',
+        'lidar_motor_start.py'])
+
     rviz_config_path = PathJoinSubstitution([
         FindPackageShare('robotone_visualization'), 'rviz', 'robotone_config.rviz'])
 
@@ -29,6 +33,10 @@ def generate_launch_description():
 
     teleop_launch_file = PathJoinSubstitution([
         FindPackageShare('robotone_teleop'), 'launch', 'robotone_teleop_launch.py'])
+
+    # Real-robot joystick speeds; the simulation uses robotone_teleop's own file.
+    teleop_config_path = PathJoinSubstitution([
+        FindPackageShare('robotone_hardware'), 'config', 'robotone_teleop.yaml'])
 
     ld = LaunchDescription([
         DeclareLaunchArgument('urdf', default_value=urdf_path, description='URDF path'),
@@ -39,6 +47,9 @@ def generate_launch_description():
         DeclareLaunchArgument('rviz', default_value='false', description='Run rviz'),
         DeclareLaunchArgument('lidar', default_value='false',
                               description='Run the YDLIDAR X4 driver (needs ydlidar_ros2_driver)'),
+        DeclareLaunchArgument('idle_after', default_value='180.0',
+                              description='Seconds without activity before the LiDAR is '
+                                          'switched off to save battery (needs lidar:=true)'),
         DeclareLaunchArgument('lidar_config', default_value=lidar_config_path,
                               description='YDLIDAR driver parameters'),
         DeclareLaunchArgument('log_level', default_value='info',
@@ -98,7 +109,36 @@ def generate_launch_description():
 
     teleop_launch = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(teleop_launch_file),
+        launch_arguments={'config_path': teleop_config_path}.items(),
         condition=IfCondition(LaunchConfiguration('teleop')),
+    )
+
+    # The only publisher to the controller: the joystick always wins over Nav2.
+    cmd_vel_arbiter_node = Node(
+        package='robotone_hardware',
+        executable='cmd_vel_arbiter.py',
+        name='cmd_vel_arbiter',
+        output='screen',
+        remappings=[
+            ('joy', '/robotone_joystick'),
+            ('cmd_vel_joy', '/cmd_vel_joy'),
+            ('cmd_vel_nav', '/cmd_vel_nav'),
+            ('cmd_vel_out', '/diff_drive_controller/cmd_vel'),
+        ],
+        condition=IfCondition(LaunchConfiguration('teleop')),
+    )
+
+    # Switches the LiDAR off while the robot has nothing to do.
+    idle_manager_node = Node(
+        package='robotone_hardware',
+        executable='idle_manager.py',
+        name='idle_manager',
+        output='screen',
+        parameters=[{'idle_after': ParameterValue(LaunchConfiguration('idle_after'),
+                                                  value_type=float)}],
+        respawn=True,
+        respawn_delay=5.0,
+        condition=IfCondition(LaunchConfiguration('lidar')),
     )
 
     # Publishes /scan in the lidar_link frame, like the simulated LiDAR.
@@ -108,6 +148,8 @@ def generate_launch_description():
         name='ydlidar_ros2_driver_node',
         output='screen',
         parameters=[LaunchConfiguration('lidar_config')],
+        # Spins the LiDAR up before every (re)start: the driver alone can get stuck.
+        prefix=[lidar_motor_start],
         respawn=True,
         respawn_delay=5.0,
         condition=IfCondition(LaunchConfiguration('lidar')),
@@ -127,8 +169,10 @@ def generate_launch_description():
     ld.add_action(joint_state_broadcaster)
     ld.add_action(diff_drive_after_broadcaster)
     ld.add_action(lidar_node)
+    ld.add_action(idle_manager_node)
     ld.add_action(joystick_launch)
     ld.add_action(teleop_launch)
+    ld.add_action(cmd_vel_arbiter_node)
     ld.add_action(rviz_node)
 
     return ld

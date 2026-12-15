@@ -38,7 +38,12 @@ install(TARGETS roboclaw_serial ${PROJECT_NAME}
   LIBRARY DESTINATION lib
   RUNTIME DESTINATION bin)
 install(DIRECTORY config launch systemd DESTINATION share/${PROJECT_NAME} USE_SOURCE_PERMISSIONS)
-install(PROGRAMS scripts/floor_test.py DESTINATION lib/${PROJECT_NAME})
+install(PROGRAMS
+  scripts/cmd_vel_arbiter.py
+  scripts/floor_test.py
+  scripts/idle_manager.py
+  scripts/lidar_motor_start.py
+  DESTINATION lib/${PROJECT_NAME})
 
 if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)

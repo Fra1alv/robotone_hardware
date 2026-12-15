@@ -1,0 +1,26 @@
+# Joystick driving on the real robot. The simulation uses robotone_teleop/config/teleop_config.yaml.
+robotone_teleop_node:
+  ros__parameters:
+    # Goes through cmd_vel_arbiter.py, which shares the robot between joystick and navigation.
+    topic_name: /cmd_vel_joy
+    subscription_name: /robotone_joystick
+    debug: false
+    has_enable_button: True
+    enable_button: 2
+    enable_high_speed_button: 0
+    publish_stamped_twist: True
+    frame_name: "robotone_teleop_node"
+    linear_axis: # Left thumb stick vertical
+      x: 1
+    # m/s and rad/s at full stick. diff_drive_controller caps the robot at 0.35 m/s, so a larger
+    # scale would only make the stick reach full speed early and feel touchy.
+    linear_scale:
+      x: 0.18
+    linear_high_speed_scale:
+      x: 0.35
+    angular_axis: # Left thumb stick horizontal
+      yaw: 0
+    angular_scale:
+      yaw: 0.35
+    angular_high_speed_scale:
+      yaw: 0.8

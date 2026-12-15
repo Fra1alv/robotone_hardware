@@ -37,6 +37,9 @@ sudo systemctl stop robotone       # before running the launch by hand (same ser
 ```
 After changing the configuration, rebuild and run `sudo systemctl restart robotone`.
 
+Also install `systemd/robotone-logind.conf` (steps in the file). Without it, closing an SSH session on
+the robot deletes the shared memory the running nodes use to talk to each other.
+
 ## Configuration
 All settings are in `robotone_description/config/description_config.yaml` under
 `robotone.roboclaw`:
@@ -60,17 +63,47 @@ All settings are in `robotone_description/config/description_config.yaml` under
 off, so machines without the driver can still run the launch. Connect the adapter board's USB-C
 (data) port to the robot's computer; the micro-USB port is for extra 5 V power if needed.
 
+The launch starts the driver through `scripts/lidar_motor_start.py`, which spins the LiDAR up first, also
+before every respawn: the driver alone can get stuck on "Failed to start the lidar" with the motor still.
+
 The driver is not in `robotone.repos`, because it needs YDLIDAR's SDK. On the robot's computer:
 ```bash
 git clone https://github.com/YDLIDAR/YDLidar-SDK.git && cd YDLidar-SDK && mkdir build && cd build
 cmake .. -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=$HOME/ydlidar_sdk -DCMAKE_POSITION_INDEPENDENT_CODE=ON
 make -j4 install
 cd ~/robotone_ws/src && git clone -b humble https://github.com/YDLIDAR/ydlidar_ros2_driver.git
+git -C ydlidar_ros2_driver apply ../robotone_hardware/patches/ydlidar_ros2_driver-invalid-range-inf.patch
 cd ~/robotone_ws && colcon build --symlink-install --packages-select ydlidar_ros2_driver \
   --cmake-args -DCMAKE_PREFIX_PATH=$HOME/ydlidar_sdk -DCMAKE_EXE_LINKER_FLAGS=-L$HOME/ydlidar_sdk/lib
 ```
+The patch is required for SLAM: without it, beams with no reading are published as 0 m and
+slam_toolbox draws doubled walls.
+
 The mounting position and rotation are in `robotone_description/config/description_config.yaml`
 under `robotone.lidar`. The X4's 0 deg points to the robot's right as mounted, hence `offset_yaw: -1.5708`.
+
+## Idle state
+After 3 minutes without activity `idle_manager.py` (started with `lidar:=true`) switches the LiDAR
+off and lets the processor slow down. The RoboClaw, the odometry and Wi-Fi stay on. A gamepad
+button, a motion command, a navigation goal or an initial pose wakes the robot; the LiDAR is back
+after about 3 s. A goal sent while idle is sent again once the LiDAR is back.
+
+```bash
+ros2 service call /idle_manager/sleep std_srvs/srv/Trigger   # idle now
+ros2 service call /idle_manager/wake std_srvs/srv/Trigger
+ros2 topic echo /robot_idle                                  # current state
+```
+
+Change the time with `idle_after:=<seconds>` on the bringup launch.
+
+## Who may drive, and when
+`cmd_vel_arbiter.py` (started with the teleop) is the only publisher to the controller:
+
+- Holding the enable button (X) gives the joystick control and cancels the navigation goal.
+- Navigation only drives while the joystick is connected.
+- While `slam_toolbox` or `amcl` runs, nobody moves the robot until every sensor in
+  `required_sensors` has sent 5 messages in a row, and the robot stops if one is silent for 1 s.
+  When the IMU is installed, add `'/imu/data_raw sensor_msgs/msg/Imu'` to that list.
 
 ## Velocity mode tuning
 `velocity` mode uses the RoboClaw's own speed PID. Tune it in Motion Studio and **Write Settings**,

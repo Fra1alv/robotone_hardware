@@ -1,0 +1,14 @@
+diff --git a/src/ydlidar_ros2_driver_node.cpp b/src/ydlidar_ros2_driver_node.cpp
+index 8ad8684..5d1f3c3 100755
+--- a/src/ydlidar_ros2_driver_node.cpp
++++ b/src/ydlidar_ros2_driver_node.cpp
+@@ -236,7 +236,8 @@ int main(int argc, char *argv[]) {
+       scan_msg->range_max = scan.config.max_range;
+       
+       int size = (scan.config.max_angle - scan.config.min_angle) / scan.config.angle_increment + 1;
+-      scan_msg->ranges.resize(size);
++      // Beams without a reading: infinity (REP 117) or 0. SLAM takes 0 as a real point.
++      scan_msg->ranges.assign(size, invalid_range_is_inf ? INFINITY : 0.0f);
+       scan_msg->intensities.resize(size);
+ 
+       pc_msg->channels.resize(2);

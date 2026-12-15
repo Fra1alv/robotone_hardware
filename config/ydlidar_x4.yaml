@@ -23,4 +23,7 @@ ydlidar_ros2_driver_node:
     range_min: 0.12
     frequency: 7.0                 # sizes the fixed scan array (sample_rate/frequency points); the X4
                                    # really spins ~8.7 Hz, and 10.0 dropped points ("Real points > fixed")
-    invalid_range_is_inf: false
+    # Beams without a reading must be infinity, not 0: slam_toolbox takes 0 as a point at the
+    # robot, which doubled the walls. The driver ignores this option unless it is patched with
+    # patches/ydlidar_ros2_driver-invalid-range-inf.patch (see the README).
+    invalid_range_is_inf: true
