@@ -54,6 +54,24 @@ All settings are in `robotone_description/config/description_config.yaml` under
 | `invert_left` / `invert_right` | Flip a side that runs backwards, instead of rewiring it |
 | `serial_timeout` | Seconds without commands before the RoboClaw stops the motors itself (0 = off) |
 
+## LiDAR (YDLIDAR X4)
+`lidar:=true` starts the X4 driver with `config/ydlidar_x4.yaml`. It publishes `/scan` in the
+`lidar_link` frame, like the simulated LiDAR. The boot service turns it on; the launch default is
+off, so machines without the driver can still run the launch. Connect the adapter board's USB-C
+(data) port to the robot's computer; the micro-USB port is for extra 5 V power if needed.
+
+The driver is not in `robotone.repos`, because it needs YDLIDAR's SDK. On the robot's computer:
+```bash
+git clone https://github.com/YDLIDAR/YDLidar-SDK.git && cd YDLidar-SDK && mkdir build && cd build
+cmake .. -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=$HOME/ydlidar_sdk -DCMAKE_POSITION_INDEPENDENT_CODE=ON
+make -j4 install
+cd ~/robotone_ws/src && git clone -b humble https://github.com/YDLIDAR/ydlidar_ros2_driver.git
+cd ~/robotone_ws && colcon build --symlink-install --packages-select ydlidar_ros2_driver \
+  --cmake-args -DCMAKE_PREFIX_PATH=$HOME/ydlidar_sdk -DCMAKE_EXE_LINKER_FLAGS=-L$HOME/ydlidar_sdk/lib
+```
+The mounting position and rotation are in `robotone_description/config/description_config.yaml`
+under `robotone.lidar`. The X4's 0 deg points to the robot's right as mounted, hence `offset_yaw: -1.5708`.
+
 ## Velocity mode tuning
 `velocity` mode uses the RoboClaw's own speed PID. Tune it in Motion Studio and **Write Settings**,
 or the tuning is lost on power off. At start-up the driver reads the PID of both motors and

@@ -1,4 +1,4 @@
-"""Bring up the real RobotOne: URDF, ros2_control with the RoboClaw, controllers and teleop."""
+"""Bring up the real RobotOne: URDF, ros2_control with the RoboClaw, controllers, LiDAR, teleop."""
 
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, RegisterEventHandler
@@ -18,6 +18,9 @@ def generate_launch_description():
     controllers_path = PathJoinSubstitution([
         FindPackageShare('robotone_hardware'), 'config', 'robotone_controllers.yaml'])
 
+    lidar_config_path = PathJoinSubstitution([
+        FindPackageShare('robotone_hardware'), 'config', 'ydlidar_x4.yaml'])
+
     rviz_config_path = PathJoinSubstitution([
         FindPackageShare('robotone_visualization'), 'rviz', 'robotone_config.rviz'])
 
@@ -34,6 +37,10 @@ def generate_launch_description():
         DeclareLaunchArgument('joystick', default_value='true', description='Launch joystick'),
         DeclareLaunchArgument('teleop', default_value='true', description='Launch teleop'),
         DeclareLaunchArgument('rviz', default_value='false', description='Run rviz'),
+        DeclareLaunchArgument('lidar', default_value='false',
+                              description='Run the YDLIDAR X4 driver (needs ydlidar_ros2_driver)'),
+        DeclareLaunchArgument('lidar_config', default_value=lidar_config_path,
+                              description='YDLIDAR driver parameters'),
         DeclareLaunchArgument('log_level', default_value='info',
                               description='Logging level (info or debug)'),
     ])
@@ -94,6 +101,18 @@ def generate_launch_description():
         condition=IfCondition(LaunchConfiguration('teleop')),
     )
 
+    # Publishes /scan in the lidar_link frame, like the simulated LiDAR.
+    lidar_node = Node(
+        package='ydlidar_ros2_driver',
+        executable='ydlidar_ros2_driver_node',
+        name='ydlidar_ros2_driver_node',
+        output='screen',
+        parameters=[LaunchConfiguration('lidar_config')],
+        respawn=True,
+        respawn_delay=5.0,
+        condition=IfCondition(LaunchConfiguration('lidar')),
+    )
+
     rviz_node = Node(
         package='rviz2',
         executable='rviz2',
@@ -107,6 +126,7 @@ def generate_launch_description():
     ld.add_action(control_node)
     ld.add_action(joint_state_broadcaster)
     ld.add_action(diff_drive_after_broadcaster)
+    ld.add_action(lidar_node)
     ld.add_action(joystick_launch)
     ld.add_action(teleop_launch)
     ld.add_action(rviz_node)

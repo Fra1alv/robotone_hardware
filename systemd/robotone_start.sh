@@ -2,7 +2,7 @@
 # Start the RobotOne stack on the robot's computer. Used by robotone.service.
 #
 # The joystick and teleop run on the remote PC (robotone_remote_launch.py),
-# so they are off here. Extra arguments are passed on to the launch file.
+# so they are off here. The LiDAR is on. Extra arguments are passed on to the launch file.
 set -eo pipefail
 
 WS="${ROBOTONE_WS:-$HOME/robotone_ws}"
@@ -20,4 +20,4 @@ fi
 echo "RoboClaw found, starting the robot stack."
 
 exec ros2 launch robotone_hardware robotone_bringup_launch.py \
-  joystick:=false teleop:=false "$@"
+  joystick:=false teleop:=false lidar:=true "$@"

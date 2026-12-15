@@ -1,0 +1,26 @@
+# YDLIDAR X4 on the real robot (ydlidar_ros2_driver, humble branch).
+# Values from the driver's params/X4.yaml; only port and frame_id changed.
+ydlidar_ros2_driver_node:
+  ros__parameters:
+    port: /dev/serial/by-id/usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001-if00-port0
+    frame_id: lidar_link           # same frame and /scan topic as the simulated LiDAR
+    ignore_array: ""
+    baudrate: 128000
+    lidar_type: 1                  # triangulation
+    device_type: 0                 # serial
+    sample_rate: 5                 # kHz
+    abnormal_check_count: 4
+    fixed_resolution: true
+    reversion: true
+    inverted: true
+    auto_reconnect: true
+    isSingleChannel: false
+    intensity: false
+    support_motor_dtr: true        # the X4 motor is switched by the DTR line
+    angle_max: 180.0
+    angle_min: -180.0
+    range_max: 10.0                # X4 datasheet: 0.12 - 10 m
+    range_min: 0.12
+    frequency: 7.0                 # sizes the fixed scan array (sample_rate/frequency points); the X4
+                                   # really spins ~8.7 Hz, and 10.0 dropped points ("Real points > fixed")
+    invalid_range_is_inf: false
