@@ -1,0 +1,27 @@
+# Starts the RobotOne stack when the robot's computer boots.
+#
+# Install on the robot (user khadas, workspace ~/robotone_ws):
+#   sudo cp ~/robotone_ws/src/robotone_hardware/systemd/robotone.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now robotone
+# Logs:  journalctl -u robotone -f
+# Stop:  sudo systemctl stop robotone   (needed before running the launch by hand)
+
+[Unit]
+Description=RobotOne robot stack (ros2_control + RoboClaw)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=khadas
+Environment=ROBOTONE_WS=/home/khadas/robotone_ws
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/home/khadas/robotone_ws/install/robotone_hardware/share/robotone_hardware/systemd/robotone_start.sh
+# Stop like Ctrl-C, so the driver stops the motors before exiting.
+KillSignal=SIGINT
+TimeoutStopSec=20
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

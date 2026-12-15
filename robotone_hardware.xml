@@ -1,0 +1,9 @@
+<library path="robotone_hardware">
+  <class name="robotone_hardware/RobotoneSystem"
+         type="robotone::hardware::RobotoneSystem"
+         base_class_type="hardware_interface::SystemInterface">
+    <description>
+      RobotOne skid steer base driven by a Basicmicro RoboClaw (packet serial over USB or UART).
+    </description>
+  </class>
+</library>

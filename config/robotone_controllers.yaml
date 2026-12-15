@@ -1,0 +1,50 @@
+# Controllers for the real RobotOne (robotone_hardware/RobotoneSystem + RoboClaw).
+# Simulation uses robotone_controller/config/controllers.yaml instead.
+controller_manager:
+  ros__parameters:
+    update_rate: 50  # Hz. Each cycle is 2 serial transactions with the RoboClaw.
+
+    joint_state_broadcaster:
+      type: joint_state_broadcaster/JointStateBroadcaster
+
+    diff_drive_controller:
+      type: diff_drive_controller/DiffDriveController
+
+joint_state_broadcaster:
+  ros__parameters:
+    publish_rate: 50
+
+diff_drive_controller:
+  ros__parameters:
+    left_wheel_names: ["front_left_wheel_joint", "rear_left_wheel_joint"]
+    right_wheel_names: ["front_right_wheel_joint", "rear_right_wheel_joint"]
+    wheel_separation: 0.4
+    wheel_radius: 0.06
+    # Skid steer: the wheels slip sideways when turning, so the robot turns
+    # as if they were further apart. Floor test 2026-12-14: 2.0 turns by
+    # odometry = 1.5 real turns (x1.333); with 1.333 it still stopped ~15 deg
+    # short of 2 turns, so 1.36 (0.4 m acts like 0.544 m). This depends on the
+    # floor surface. Straight 1 m by odometry = 1 m real: radius is correct.
+    wheel_separation_multiplier: 1.36
+    left_wheel_radius_multiplier: 1.0
+    right_wheel_radius_multiplier: 1.0
+    publish_rate: 50.0
+    odom_frame_id: odom
+    base_frame_id: base_link
+    pose_covariance_diagonal: [0.001, 0.001, 0.001, 0.001, 0.001, 0.03]
+    twist_covariance_diagonal: [0.001, 0.001, 0.001, 0.001, 0.001, 0.03]
+    # Odometry from the joint states. In 'duty' mode those are the commanded values (estimate);
+    # in 'velocity' mode they come from the encoders.
+    open_loop: false
+    position_feedback: true
+    enable_odom_tf: false  # robot_localization (ekf.yaml) publishes odom -> base_link
+    cmd_vel_timeout: 0.5   # stop if teleop/Nav2 stop publishing
+    # Conservative limits for first runs on the real robot. Raise them once it drives well.
+    linear.x.max_velocity: 0.35  # left side tops out at ~0.40 m/s (QPPS 1500)
+    linear.x.min_velocity: -0.35
+    linear.x.max_acceleration: 1.0
+    linear.x.max_deceleration: -1.0
+    angular.z.max_velocity: 1.5
+    angular.z.min_velocity: -1.5
+    angular.z.max_acceleration: 3.0
+    angular.z.max_deceleration: -3.0
