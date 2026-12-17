@@ -128,7 +128,7 @@ by the boot service; it also starts with the local teleop). Only one may run in 
 - Holding the enable button (X) gives the joystick control and cancels the navigation goal.
 - Navigation only drives while the joystick is connected.
 - Navigation does not drive while `/localized` is false: the robot does not know where he is. The
-  joystick still works. `place_finder.py` in `robotone_navigation` publishes it; without that node he
+  joystick still works. `place_finder` in `robotone_navigation` publishes it; without that node he
   counts as localized.
 - **The robot never drives without its LiDAR**, also not with the joystick alone: nobody moves it
   until every sensor in `required_sensors` has sent 5 messages in a row, and it stops if one is
