@@ -1,0 +1,5 @@
+# Replaces settings of robotone_controllers.yaml when the IMU is used: the filter (ekf.yaml) then
+# publishes odom -> base_link. Never both.
+diff_drive_controller:
+  ros__parameters:
+    enable_odom_tf: false

@@ -1,11 +1,10 @@
 """
 Operator PC side of the real RobotOne: joystick + teleop (+ optional RViz).
 
-The robot computer runs:  ros2 launch robotone_hardware robotone_bringup_launch.py \
-                              joystick:=false teleop:=false
-Both machines must share the same ROS_DOMAIN_ID and network. Joystick commands reach the
-robot as /diff_drive_controller/cmd_vel over ROS 2; if they stop (Wi-Fi drop), the
-diff_drive_controller cmd_vel_timeout and the RoboClaw serial timeout stop the motors.
+Everything else runs on the robot: the stack (systemd/robotone_start.sh) with the arbiter, which
+decides who drives, and the navigation (robotone_navigation/systemd). Both machines must share the
+same ROS_DOMAIN_ID and network. If the joystick messages stop (Wi-Fi drop), the arbiter blocks the
+navigation, and the cmd_vel_timeout of the diff_drive_controller stops the motors.
 """
 
 from launch import LaunchDescription
@@ -40,19 +39,6 @@ def generate_launch_description():
     ld.add_action(IncludeLaunchDescription(
         PythonLaunchDescriptionSource(teleop_launch_file),
         launch_arguments={'config_path': teleop_config_path}.items(),
-    ))
-    # The only publisher to the controller: the joystick always wins over Nav2.
-    ld.add_action(Node(
-        package='robotone_hardware',
-        executable='cmd_vel_arbiter.py',
-        name='cmd_vel_arbiter',
-        output='screen',
-        remappings=[
-            ('joy', '/robotone_joystick'),
-            ('cmd_vel_joy', '/cmd_vel_joy'),
-            ('cmd_vel_nav', '/cmd_vel_nav'),
-            ('cmd_vel_out', '/diff_drive_controller/cmd_vel'),
-        ],
     ))
     ld.add_action(Node(
         package='rviz2',

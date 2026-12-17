@@ -106,15 +106,23 @@ ros2 topic echo /robot_state                                   # current state
 
 Change the times with `idle_after:=<seconds>` and `sleep_after:=<seconds>` on the bringup launch.
 
+## IMU (MPU-9250/9255), off by default
+`imu:=true` starts `imu_node`, which reads the chip on I2C (`/dev/i2c-3`, address 0x68) and publishes
+`/imu/data_raw`, and the filter in `config/ekf.yaml`. The filter takes the distance from the wheels and
+the turning from the IMU, and publishes `odom -> base_link` instead of the controller. The robot must
+stand still at the start, so `imu_node` can learn the gyro's offset. If the IMU goes silent, the filter
+goes on with the wheels alone. Without `imu:=true` the controller measures everything from the wheels.
+
 ## Who may drive, and when
-`cmd_vel_arbiter.py` (started with the teleop) is the only publisher to the controller:
+`cmd_vel_arbiter.py` is the only publisher to the controller. It runs on the robot (`arbiter:=true`, set
+by the boot service; it also starts with the local teleop). Only one may run in the whole network:
 
 - Holding the enable button (X) gives the joystick control and cancels the navigation goal.
 - Navigation only drives while the joystick is connected.
 - **The robot never drives without its LiDAR**, also not with the joystick alone: nobody moves it
   until every sensor in `required_sensors` has sent 5 messages in a row, and it stops if one is
   silent for 1 s. Holding X starts the LiDAR; the robot moves about 4 s later.
-  When the IMU is installed, add `'/imu/data_raw sensor_msgs/msg/Imu'` to that list.
+  If the robot must not drive without the IMU, add `'/imu/data_raw sensor_msgs/msg/Imu'` to that list.
 
 ## Velocity mode tuning
 `velocity` mode uses the RoboClaw's own speed PID. Tune it in Motion Studio and **Write Settings**,

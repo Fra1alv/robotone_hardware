@@ -1,0 +1,4 @@
+# Replaces settings of robotone_controllers.yaml when there is no IMU.
+diff_drive_controller:
+  ros__parameters:
+    enable_odom_tf: true

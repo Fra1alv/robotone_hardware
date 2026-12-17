@@ -1,0 +1,32 @@
+# Real robot: distance from the wheels, turning from the IMU. Publishes odom -> base_link and
+# /odometry/filtered. The simulation uses robotone_navigation/config/ekf.yaml.
+ekf_filter_node:
+  ros__parameters:
+    frequency: 30.0         # 50 is too much for the Khadas
+    sensor_timeout: 0.1
+    two_d_mode: true
+    publish_tf: true
+    map_frame: map
+    odom_frame: odom
+    base_link_frame: base_link
+    world_frame: odom
+
+    # Forward and sideways speed, and turning. Its turning counts about 1000 times less than that of
+    # the IMU (the covariances in robotone_controllers.yaml and imu_node), so it matters only when
+    # the IMU is silent: then he goes on with the wheels alone.
+    odom0: /diff_drive_controller/odom
+    odom0_config: [false, false, false,
+                   false, false, false,
+                   true,  true,  false,
+                   false, false, true,
+                   false, false, false]
+    odom0_queue_size: 10
+
+    # Turning only
+    imu0: /imu/data_raw
+    imu0_config: [false, false, false,
+                  false, false, false,
+                  false, false, false,
+                  false, false, true,
+                  false, false, false]
+    imu0_queue_size: 20

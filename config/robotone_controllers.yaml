@@ -37,8 +37,8 @@ diff_drive_controller:
     # in 'velocity' mode they come from the encoders.
     open_loop: false
     position_feedback: true
-    # The real robot has no IMU yet, so the controller publishes odom -> base_link itself.
-    # Run SLAM with ekf:=false. Set this to false if robot_localization (ekf.yaml) runs.
+    # Without the IMU the controller publishes odom -> base_link itself. With imu:=true the launch
+    # file sets this to false (with_imu.yaml), and the filter does it. SLAM: always ekf:=false.
     enable_odom_tf: true
     cmd_vel_timeout: 0.5   # stop if teleop/Nav2 stop publishing
     # Conservative limits for first runs on the real robot. Raise them once it drives well.

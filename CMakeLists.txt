@@ -7,9 +7,11 @@ endif()
 
 find_package(ament_cmake REQUIRED)
 find_package(hardware_interface REQUIRED)
+find_package(nav_msgs REQUIRED)
 find_package(pluginlib REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(rclcpp_lifecycle REQUIRED)
+find_package(sensor_msgs REQUIRED)
 find_package(std_msgs REQUIRED)
 find_package(std_srvs REQUIRED)
 
@@ -35,6 +37,13 @@ target_link_libraries(${PROJECT_NAME} PUBLIC
 
 pluginlib_export_plugin_description_file(hardware_interface robotone_hardware.xml)
 
+# IMU
+add_executable(imu_node src/imu_node.cpp)
+target_compile_features(imu_node PUBLIC cxx_std_17)
+target_include_directories(imu_node PRIVATE include)
+target_link_libraries(imu_node rclcpp::rclcpp ${nav_msgs_TARGETS} ${sensor_msgs_TARGETS})
+
+install(TARGETS imu_node DESTINATION lib/${PROJECT_NAME})
 install(DIRECTORY include/ DESTINATION include/${PROJECT_NAME})
 install(TARGETS roboclaw_serial ${PROJECT_NAME}
   EXPORT export_${PROJECT_NAME}
@@ -55,6 +64,8 @@ if(BUILD_TESTING)
   target_link_libraries(test_roboclaw_serial roboclaw_serial util)
   ament_add_gtest(test_wheel_guard test/test_wheel_guard.cpp)
   target_include_directories(test_wheel_guard PRIVATE include)
+  ament_add_gtest(test_gyro_bias test/test_gyro_bias.cpp)
+  target_include_directories(test_gyro_bias PRIVATE include)
 
   find_package(ament_lint_auto REQUIRED)
   set(ament_cmake_copyright_FOUND TRUE)

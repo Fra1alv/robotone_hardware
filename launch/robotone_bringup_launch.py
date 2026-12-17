@@ -5,7 +5,8 @@ from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, Regi
 from launch.conditions import IfCondition
 from launch.event_handlers import OnProcessExit
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import Command, LaunchConfiguration, PathJoinSubstitution
+from launch.substitutions import (
+    Command, LaunchConfiguration, PathJoinSubstitution, PythonExpression)
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackagePrefix, FindPackageShare
@@ -38,15 +39,29 @@ def generate_launch_description():
     teleop_config_path = PathJoinSubstitution([
         FindPackageShare('robotone_hardware'), 'config', 'robotone_teleop.yaml'])
 
+    ekf_config_path = PathJoinSubstitution([
+        FindPackageShare('robotone_hardware'), 'config', 'ekf.yaml'])
+
+    # Only one of them may publish odom -> base_link: the controller, or the filter with the IMU.
+    odom_tf_path = PathJoinSubstitution([
+        FindPackageShare('robotone_hardware'), 'config', PythonExpression([
+            "'with_imu.yaml' if '", LaunchConfiguration('imu'),
+            "'.lower() == 'true' else 'without_imu.yaml'"])])
+
     ld = LaunchDescription([
         DeclareLaunchArgument('urdf', default_value=urdf_path, description='URDF path'),
         DeclareLaunchArgument('controllers', default_value=controllers_path,
                               description='ros2_control controllers configuration'),
         DeclareLaunchArgument('joystick', default_value='true', description='Launch joystick'),
         DeclareLaunchArgument('teleop', default_value='true', description='Launch teleop'),
+        DeclareLaunchArgument('arbiter', default_value=LaunchConfiguration('teleop'),
+                              description='Decide here who drives: joystick or navigation. '
+                                          'Only one may run in the whole network'),
         DeclareLaunchArgument('rviz', default_value='false', description='Run rviz'),
         DeclareLaunchArgument('lidar', default_value='false',
                               description='Run the YDLIDAR X4 driver (needs ydlidar_ros2_driver)'),
+        DeclareLaunchArgument('imu', default_value='false',
+                              description='Measure turning with the IMU (needs robot_localization)'),
         DeclareLaunchArgument('idle_after', default_value='60.0',
                               description='Seconds without driving before the LiDAR is '
                                           'switched off to save battery (needs lidar:=true)'),
@@ -76,7 +91,7 @@ def generate_launch_description():
         package='controller_manager',
         executable='ros2_control_node',
         output='screen',
-        parameters=[LaunchConfiguration('controllers')],
+        parameters=[LaunchConfiguration('controllers'), odom_tf_path],
         remappings=[('~/robot_description', '/robot_description')],
         arguments=['--ros-args', '--log-level', LaunchConfiguration('log_level')],
     )
@@ -128,7 +143,9 @@ def generate_launch_description():
             ('cmd_vel_nav', '/cmd_vel_nav'),
             ('cmd_vel_out', '/diff_drive_controller/cmd_vel'),
         ],
-        condition=IfCondition(LaunchConfiguration('teleop')),
+        respawn=True,
+        respawn_delay=1.0,
+        condition=IfCondition(LaunchConfiguration('arbiter')),
     )
 
     # Switches the LiDAR off while the robot does not drive, and lets it sleep later.
@@ -159,6 +176,28 @@ def generate_launch_description():
         condition=IfCondition(LaunchConfiguration('lidar')),
     )
 
+    imu_node = Node(
+        package='robotone_hardware',
+        executable='imu_node',
+        name='imu_node',
+        output='screen',
+        respawn=True,
+        respawn_delay=2.0,
+        condition=IfCondition(LaunchConfiguration('imu')),
+    )
+
+    # Distance from the wheels, turning from the IMU. Without IMU data it goes on with the wheels.
+    ekf_node = Node(
+        package='robot_localization',
+        executable='ekf_node',
+        name='ekf_filter_node',
+        output='screen',
+        parameters=[ekf_config_path],
+        respawn=True,
+        respawn_delay=1.0,
+        condition=IfCondition(LaunchConfiguration('imu')),
+    )
+
     rviz_node = Node(
         package='rviz2',
         executable='rviz2',
@@ -172,6 +211,8 @@ def generate_launch_description():
     ld.add_action(control_node)
     ld.add_action(joint_state_broadcaster)
     ld.add_action(diff_drive_after_broadcaster)
+    ld.add_action(imu_node)
+    ld.add_action(ekf_node)
     ld.add_action(lidar_node)
     ld.add_action(idle_manager_node)
     ld.add_action(joystick_launch)
