@@ -2,8 +2,8 @@
 # Start the RobotOne stack on the robot's computer. Used by robotone.service.
 #
 # The joystick and teleop run on the remote PC (robotone_remote_launch.py), so they are off here. The
-# arbiter, which decides who may drive, runs here. The LiDAR is on. The IMU is off: imu:=true uses it.
-# Extra arguments are passed on to the launch file.
+# arbiter, which decides who may drive, runs here. The LiDAR and the IMU are on.
+# Extra arguments are passed on to the launch file: imu:=false turns from the wheels alone.
 set -eo pipefail
 
 WS="${ROBOTONE_WS:-$HOME/robotone_ws}"
@@ -21,4 +21,4 @@ fi
 echo "RoboClaw found, starting the robot stack."
 
 exec ros2 launch robotone_hardware robotone_bringup_launch.py \
-  joystick:=false teleop:=false arbiter:=true lidar:=true "$@"
+  joystick:=false teleop:=false arbiter:=true lidar:=true imu:=true "$@"
