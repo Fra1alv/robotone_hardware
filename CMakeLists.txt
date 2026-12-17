@@ -52,7 +52,15 @@ target_include_directories(cmd_vel_arbiter PRIVATE include)
 target_link_libraries(cmd_vel_arbiter rclcpp::rclcpp
   ${action_msgs_TARGETS} ${geometry_msgs_TARGETS} ${sensor_msgs_TARGETS} ${std_msgs_TARGETS})
 
-install(TARGETS cmd_vel_arbiter imu_node DESTINATION lib/${PROJECT_NAME})
+# LiDAR off while he does not drive, and sleep
+add_executable(idle_manager src/idle_manager.cpp src/idle_manager_node.cpp)
+target_compile_features(idle_manager PUBLIC cxx_std_17)
+target_include_directories(idle_manager PRIVATE include)
+target_link_libraries(idle_manager rclcpp::rclcpp
+  ${action_msgs_TARGETS} ${geometry_msgs_TARGETS} ${nav_msgs_TARGETS}
+  ${sensor_msgs_TARGETS} ${std_msgs_TARGETS} ${std_srvs_TARGETS})
+
+install(TARGETS cmd_vel_arbiter idle_manager imu_node DESTINATION lib/${PROJECT_NAME})
 install(DIRECTORY include/ DESTINATION include/${PROJECT_NAME})
 install(TARGETS roboclaw_serial ${PROJECT_NAME}
   EXPORT export_${PROJECT_NAME}
@@ -62,7 +70,6 @@ install(TARGETS roboclaw_serial ${PROJECT_NAME}
 install(DIRECTORY config launch systemd DESTINATION share/${PROJECT_NAME} USE_SOURCE_PERMISSIONS)
 install(PROGRAMS
   scripts/floor_test.py
-  scripts/idle_manager.py
   scripts/lidar_motor_start.py
   DESTINATION lib/${PROJECT_NAME})
 
@@ -78,6 +85,12 @@ if(BUILD_TESTING)
   target_include_directories(test_cmd_vel_arbiter PRIVATE include)
   target_link_libraries(test_cmd_vel_arbiter rclcpp::rclcpp
     ${action_msgs_TARGETS} ${geometry_msgs_TARGETS} ${sensor_msgs_TARGETS} ${std_msgs_TARGETS})
+
+  ament_add_gtest(test_idle_manager test/test_idle_manager.cpp src/idle_manager.cpp)
+  target_include_directories(test_idle_manager PRIVATE include)
+  target_link_libraries(test_idle_manager rclcpp::rclcpp
+    ${action_msgs_TARGETS} ${geometry_msgs_TARGETS} ${nav_msgs_TARGETS}
+    ${sensor_msgs_TARGETS} ${std_msgs_TARGETS} ${std_srvs_TARGETS})
 
   find_package(ament_lint_auto REQUIRED)
   set(ament_cmake_copyright_FOUND TRUE)

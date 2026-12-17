@@ -89,7 +89,7 @@ The mounting position and rotation are in `robotone_description/config/descripti
 under `robotone.lidar`. The X4's 0 deg points to the robot's right as mounted, hence `offset_yaw: -1.5708`.
 
 ## Active, idle and asleep
-To save battery, `idle_manager.py` (started with `lidar:=true`) has three states:
+To save battery, `idle_manager` (started with `lidar:=true`) has three states:
 
 | State | When | LiDAR | Eyes | Processor |
 |---|---|---|---|---|

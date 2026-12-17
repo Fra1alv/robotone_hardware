@@ -170,7 +170,7 @@ def generate_launch_description():
     # Switches the LiDAR off while the robot does not drive, and lets it sleep later.
     idle_manager_node = Node(
         package='robotone_hardware',
-        executable='idle_manager.py',
+        executable='idle_manager',
         name='idle_manager',
         output='screen',
         parameters=[{
