@@ -31,7 +31,7 @@ from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, qos_profile_sensor_data, QoSProfile
 from sensor_msgs.msg import Joy, LaserScan
-from std_msgs.msg import String
+from std_msgs.msg import Bool, String
 from std_srvs.srv import Empty, Trigger
 
 ACTIVE, IDLE, ASLEEP = 'active', 'idle', 'asleep'
@@ -59,6 +59,9 @@ class IdleManager(Node):
         self.navigating = False
         self.pending_goal = None
         self.resent_goal = None
+        # From place_finder in robotone_navigation. Without it he counts as localized.
+        self.localized = True
+        self.was_lost = False
         self.starts = 0
         self.scans_since_start = 0
         now = self.now()
@@ -86,6 +89,7 @@ class IdleManager(Node):
             10)
         self.create_subscription(PoseStamped, '/goal_pose', self.on_goal, 10)
         self.create_subscription(String, '/voice/state', self.on_voice, LATCHED)
+        self.create_subscription(Bool, '/localized', self.on_localized, LATCHED)
         self.create_subscription(
             PoseWithCovarianceStamped, '/initialpose',
             lambda msg: self.activity('initial pose'), 10)
@@ -187,10 +191,16 @@ class IdleManager(Node):
         if self.navigating:
             self.activity('navigation goal')
 
+    def on_localized(self, msg):
+        self.localized = msg.data
+        if not msg.data:
+            self.was_lost = True
+
     def on_goal(self, msg):
         if msg == self.resent_goal:
             return  # our own message
-        if self.state != ACTIVE or self.pending_goal is not None or self.scans_missing():
+        if (self.state != ACTIVE or self.pending_goal is not None or self.scans_missing()
+                or not self.localized):
             self.pending_goal = msg
         self.activity('navigation goal')
 
@@ -215,10 +225,13 @@ class IdleManager(Node):
         else:
             self.starts = 0
             # A dozen scans: enough for AMCL to publish the robot's position again.
-            if self.pending_goal is not None and self.scans_since_start >= 12:
+            # And he must know where he is: a path from a wrong place is useless.
+            if (self.pending_goal is not None and self.scans_since_start >= 12
+                    and self.localized):
                 goal, self.pending_goal = self.pending_goal, None
-                if not self.navigating:
-                    self.get_logger().info('LiDAR is back: sending the navigation goal again')
+                if not self.navigating or self.was_lost:
+                    self.was_lost = False
+                    self.get_logger().info('Ready: sending the navigation goal again')
                     goal.header.stamp = self.get_clock().now().to_msg()
                     self.resent_goal = goal
                     self.goal_pub.publish(goal)

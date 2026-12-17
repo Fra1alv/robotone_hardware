@@ -1,7 +1,8 @@
 """Bring up the real RobotOne: URDF, ros2_control with the RoboClaw, controllers, LiDAR, teleop."""
 
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, RegisterEventHandler
+from launch.actions import (
+    DeclareLaunchArgument, IncludeLaunchDescription, LogInfo, RegisterEventHandler, Shutdown)
 from launch.conditions import IfCondition
 from launch.event_handlers import OnProcessExit
 from launch.launch_description_sources import PythonLaunchDescriptionSource
@@ -10,6 +11,18 @@ from launch.substitutions import (
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackagePrefix, FindPackageShare
+
+
+def unless_failed(*next_actions):
+    """Go on after a spawner, or stop everything: without controllers the motors do nothing."""
+    def on_exit(event, context):
+        if event.returncode == 0:
+            return list(next_actions)
+        if context.is_shutdown:
+            return []
+        return [LogInfo(msg='A controller did not start: stopping, so that the service starts again'),
+                Shutdown(reason='a controller did not start')]
+    return on_exit
 
 
 def generate_launch_description():
@@ -100,7 +113,7 @@ def generate_launch_description():
         package='controller_manager',
         executable='spawner',
         arguments=['joint_state_broadcaster', '--controller-manager', '/controller_manager',
-                   '--controller-manager-timeout', '60'],
+                   '--controller-manager-timeout', '30'],
         output='screen',
     )
 
@@ -108,7 +121,7 @@ def generate_launch_description():
         package='controller_manager',
         executable='spawner',
         arguments=['diff_drive_controller', '--controller-manager', '/controller_manager',
-                   '--controller-manager-timeout', '60'],
+                   '--controller-manager-timeout', '30'],
         output='screen',
     )
 
@@ -116,7 +129,13 @@ def generate_launch_description():
     diff_drive_after_broadcaster = RegisterEventHandler(
         event_handler=OnProcessExit(
             target_action=joint_state_broadcaster,
-            on_exit=[diff_drive_controller],
+            on_exit=unless_failed(diff_drive_controller),
+        )
+    )
+    check_diff_drive = RegisterEventHandler(
+        event_handler=OnProcessExit(
+            target_action=diff_drive_controller,
+            on_exit=unless_failed(),
         )
     )
 
@@ -211,6 +230,7 @@ def generate_launch_description():
     ld.add_action(control_node)
     ld.add_action(joint_state_broadcaster)
     ld.add_action(diff_drive_after_broadcaster)
+    ld.add_action(check_diff_drive)
     ld.add_action(imu_node)
     ld.add_action(ekf_node)
     ld.add_action(lidar_node)

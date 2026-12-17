@@ -19,9 +19,10 @@ from geometry_msgs.msg import TwistStamped
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
-from rclpy.qos import qos_profile_sensor_data
+from rclpy.qos import DurabilityPolicy, qos_profile_sensor_data, QoSProfile
 from rosidl_runtime_py.utilities import get_message
 from sensor_msgs.msg import Joy
+from std_msgs.msg import Bool
 
 NAV_ACTIONS = ('navigate_to_pose', 'navigate_through_poses', 'follow_waypoints')
 
@@ -76,6 +77,8 @@ class CmdVelArbiter(Node):
 
         self.held = False
         self.blocked = False
+        # False: the robot does not know where he is (place_finder in robotone_navigation)
+        self.localized = True
         self.last_joy = None
         self.last_nav = None
         self.last_nav_moving = None
@@ -85,6 +88,9 @@ class CmdVelArbiter(Node):
         self.create_subscription(Joy, 'joy', self.on_joy, 10)
         self.create_subscription(TwistStamped, 'cmd_vel_joy', self.on_joy_cmd, 10)
         self.create_subscription(TwistStamped, 'cmd_vel_nav', self.on_nav_cmd, 10)
+        self.create_subscription(
+            Bool, '/localized', self.on_localized,
+            QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
         self.cancel_clients = [
             self.create_client(CancelGoal, f'/{name}/_action/cancel_goal')
             for name in NAV_ACTIONS]
@@ -130,8 +136,12 @@ class CmdVelArbiter(Node):
         if self.held or not self.nav_allowed() or not self.recent(self.last_nav, self.nav_timeout):
             self.send(msg)
 
+    def on_localized(self, msg):
+        self.localized = msg.data
+
     def nav_allowed(self):
-        return not self.held and not self.blocked and self.recent(self.last_joy, self.joy_timeout)
+        return (self.localized and not self.held and not self.blocked
+                and self.recent(self.last_joy, self.joy_timeout))
 
     def on_nav_cmd(self, msg):
         self.last_nav = self.now()
@@ -148,6 +158,10 @@ class CmdVelArbiter(Node):
             # Nothing is forwarded, so the controller's own timeout stops the robot.
             self.get_logger().warn(
                 'Navigation blocked: no joystick messages, so there would be no way to stop it',
+                throttle_duration_sec=2.0)
+        elif not self.localized:
+            self.get_logger().warn(
+                'Navigation blocked: the robot does not know where he is',
                 throttle_duration_sec=2.0)
 
 

@@ -35,7 +35,11 @@ sudo systemctl daemon-reload && sudo systemctl enable --now robotone
 journalctl -u robotone -f          # logs
 sudo systemctl stop robotone       # before running the launch by hand (same serial port)
 ```
-After changing the configuration, rebuild and run `sudo systemctl restart robotone`.
+After changing the configuration, rebuild and restart the whole computer (`sudo reboot`). Restarting
+single services can leave the controllers without their driver.
+
+If a controller does not start within 30 s, the launch stops and the service starts everything again:
+without controllers the robot would look ready, but its motors would do nothing.
 
 Also install `systemd/robotone-logind.conf` (steps in the file). Without it, closing an SSH session on
 the robot deletes the shared memory the running nodes use to talk to each other.
@@ -94,8 +98,9 @@ To save battery, `idle_manager.py` (started with `lidar:=true`) has three states
 | `asleep` | 3 minutes without driving, touch or talking | off | closed | slow |
 
 A touch on the display opens his eyes, but leaves the LiDAR off. It is back about 3 s after
-something wants to drive. A goal sent while it is off is sent again once it is back. The RoboClaw,
-the odometry and Wi-Fi stay on.
+something wants to drive. A goal from RViz (`/goal_pose`) sent while it is off is kept, and sent again
+once the LiDAR is back and the robot knows where he is (`/localized`). The RoboClaw, the odometry and
+Wi-Fi stay on.
 
 ```bash
 ros2 service call /idle_manager/activate std_srvs/srv/Trigger  # LiDAR on
@@ -107,8 +112,8 @@ ros2 topic echo /robot_state                                   # current state
 Change the times with `idle_after:=<seconds>` and `sleep_after:=<seconds>` on the bringup launch.
 
 ## IMU (MPU-9250/9255)
-The boot service turns it on; the launch default is off. `imu:=true` starts `imu_node`, which reads the chip on I2C (`/dev/i2c-3`, address 0x68) and publishes
-`/imu/data_raw`, and the filter in `config/ekf.yaml`. The filter takes the distance from the wheels and
+The boot service turns it on; the launch default is off. `imu:=true` starts `imu_node`, which reads the
+chip on I2C (`/dev/i2c-3`, address 0x68) and publishes `/imu/data_raw`, and the filter in `config/ekf.yaml`. The filter takes the distance from the wheels and
 the turning from the IMU, and publishes `odom -> base_link` instead of the controller. The robot must
 stand still at the start, so `imu_node` can learn the gyro's offset. If the IMU goes silent, the filter
 goes on with the wheels alone. Without `imu:=true` the controller measures everything from the wheels.
@@ -122,6 +127,9 @@ by the boot service; it also starts with the local teleop). Only one may run in 
 
 - Holding the enable button (X) gives the joystick control and cancels the navigation goal.
 - Navigation only drives while the joystick is connected.
+- Navigation does not drive while `/localized` is false: the robot does not know where he is. The
+  joystick still works. `place_finder.py` in `robotone_navigation` publishes it; without that node he
+  counts as localized.
 - **The robot never drives without its LiDAR**, also not with the joystick alone: nobody moves it
   until every sensor in `required_sensors` has sent 5 messages in a row, and it stops if one is
   silent for 1 s. Holding X starts the LiDAR; the robot moves about 4 s later.

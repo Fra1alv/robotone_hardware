@@ -20,7 +20,8 @@ ExecStart=/home/khadas/robotone_ws/install/robotone_hardware/share/robotone_hard
 # Stop like Ctrl-C, so the driver stops the motors before exiting.
 KillSignal=SIGINT
 TimeoutStopSec=20
-Restart=on-failure
+# Also after the launch stopped by itself because a controller did not start
+Restart=always
 RestartSec=5
 
 [Install]
