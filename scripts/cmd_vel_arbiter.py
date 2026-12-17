@@ -9,9 +9,9 @@ controller's topic with Nav2. This node is the only one that publishes to the co
   the button with the stick centred is therefore a stop.
 - Otherwise: navigation drives, but only while the joystick is alive, so there is always a way to
   stop it. After a takeover the navigation stays blocked until it has really stopped.
-- While navigation or mapping runs, nobody drives until every required sensor is confirmed to be
-  working, and the robot stops if one goes quiet: moving without them would spoil the position or
-  the map. Without navigation and mapping the joystick always works.
+- The robot never drives without its LiDAR: nobody drives until every required sensor is confirmed
+  to be working, and the robot stops if one goes quiet. This is also true for the joystick alone.
+  The LiDAR is off while the robot is idle; the joystick's button starts it (idle_manager.py).
 """
 
 from action_msgs.srv import CancelGoal
@@ -70,14 +70,9 @@ class CmdVelArbiter(Node):
         # A sensor counts as working after this many messages without a gap of sensor_timeout.
         sensor_timeout = self.declare_parameter('sensor_timeout', 1.0).value
         confirm_count = self.declare_parameter('sensor_confirm_count', 5).value
-        # The sensors are required while one of these nodes runs.
-        self.sensor_users = set(self.declare_parameter(
-            'sensor_users', ['slam_toolbox', 'amcl']).value)
         self.sensors = [
             Sensor(self, *entry.split(), sensor_timeout, confirm_count)
             for entry in sensors if entry]
-        self.sensors_required = True  # until the first look at the running nodes
-        self.create_timer(1.0, self.check_sensor_users)
 
         self.held = False
         self.blocked = False
@@ -100,12 +95,9 @@ class CmdVelArbiter(Node):
     def recent(self, stamp, seconds):
         return stamp is not None and self.now() - stamp < seconds
 
-    def check_sensor_users(self):
-        self.sensors_required = not self.sensor_users.isdisjoint(self.get_node_names())
-
     def send(self, msg):
         """Publish a command, or a stop if a required sensor is not confirmed."""
-        if is_moving(msg) and self.sensors_required:
+        if is_moving(msg):
             missing = [sensor.topic for sensor in self.sensors if not sensor.confirmed()]
             if missing:
                 self.get_logger().warn(

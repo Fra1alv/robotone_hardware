@@ -1,17 +1,23 @@
 #!/usr/bin/env python3
 """
-Save battery while the robot has nothing to do.
+Save battery while the robot has nothing to do, in two steps.
 
-After idle_after seconds without activity the LiDAR is switched off (motor and laser) and the
-processor may slow down. The motor controller, the odometry and the network stay on, so the robot
-keeps its position and wakes up by itself on any of these:
+- active: the LiDAR runs. Only here the robot may drive (see cmd_vel_arbiter.py).
+- idle: after idle_after seconds without driving the LiDAR is off (motor and laser). He still
+  looks around, talks and reacts.
+- asleep: after sleep_after seconds in which nobody drove, touched or talked to him the eyes are
+  closed, too, and the processor may slow down.
 
-- a gamepad button, a motion command, a navigation goal or a new initial pose
-- the service /idle_manager/wake (there is also /idle_manager/sleep, to sleep at once)
+The motor controller, the odometry and the network stay on, so the robot keeps its position.
+
+- A gamepad button, a motion command, a navigation goal, a new initial pose or the service
+  /idle_manager/activate makes him active: only these need the LiDAR.
+- The service /idle_manager/wake (a touch on the display) opens his eyes, with the LiDAR still off.
+- The service /idle_manager/sleep lets him sleep at once.
 
 Without scans Nav2 does not know where the robot is and rejects goals, so a goal that arrives
-while idle is sent again once the LiDAR is back. Nav2's collision_monitor holds the robot until
-then. The current state is on /robot_idle (std_msgs/Bool, latched).
+while the LiDAR is off is sent again once it is back. Nav2's collision_monitor holds the robot
+until then. The state is on /robot_state (std_msgs/String, latched).
 """
 
 import glob
@@ -25,9 +31,10 @@ from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, qos_profile_sensor_data, QoSProfile
 from sensor_msgs.msg import Joy, LaserScan
-from std_msgs.msg import Bool
+from std_msgs.msg import String
 from std_srvs.srv import Empty, Trigger
 
+ACTIVE, IDLE, ASLEEP = 'active', 'idle', 'asleep'
 GOAL_ACTIVE = (GoalStatus.STATUS_ACCEPTED, GoalStatus.STATUS_EXECUTING)
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 
@@ -40,28 +47,31 @@ class IdleManager(Node):
 
     def __init__(self):
         super().__init__('idle_manager')
-        self.idle_after = self.declare_parameter('idle_after', 180.0).value
+        self.idle_after = self.declare_parameter('idle_after', 60.0).value
+        self.sleep_after = self.declare_parameter('sleep_after', 180.0).value
         # Seconds to wait for scans after a start before trying again.
         self.start_timeout = self.declare_parameter('start_timeout', 8.0).value
         # Processor governors, '' to leave the processor alone. Changing them needs sudo.
         self.idle_governor = self.declare_parameter('idle_governor', 'schedutil').value
         self.awake_governor = self.declare_parameter('awake_governor', 'performance').value
 
-        self.idle = False
+        self.state = ACTIVE
         self.navigating = False
         self.pending_goal = None
         self.resent_goal = None
         self.starts = 0
         self.scans_since_start = 0
         now = self.now()
-        self.last_activity = now
+        self.last_drive = now    # somebody wanted the robot to drive
+        self.last_contact = now  # somebody touched or talked to him, or he drove
         self.last_scan = now
         self.last_command = now  # last start or stop request to the LiDAR
 
-        self.state_pub = self.create_publisher(Bool, '/robot_idle', LATCHED)
+        self.state_pub = self.create_publisher(String, '/robot_state', LATCHED)
         self.goal_pub = self.create_publisher(PoseStamped, '/goal_pose', 1)
         self.start_scan = self.create_client(Empty, '/start_scan')
         self.stop_scan = self.create_client(Empty, '/stop_scan')
+        self.create_service(Trigger, '~/activate', self.on_activate)
         self.create_service(Trigger, '~/wake', self.on_wake)
         self.create_service(Trigger, '~/sleep', self.on_sleep)
 
@@ -75,6 +85,7 @@ class IdleManager(Node):
             lambda msg: self.activity('wheels moving') if is_moving(msg.twist.twist) else None,
             10)
         self.create_subscription(PoseStamped, '/goal_pose', self.on_goal, 10)
+        self.create_subscription(String, '/voice/state', self.on_voice, LATCHED)
         self.create_subscription(
             PoseWithCovarianceStamped, '/initialpose',
             lambda msg: self.activity('initial pose'), 10)
@@ -84,13 +95,20 @@ class IdleManager(Node):
         self.create_timer(0.5, self.tick)
         self.set_governor(self.awake_governor)
         self.publish_state()
-        self.get_logger().info(f'Going idle after {self.idle_after:.0f} s without activity')
+        self.get_logger().info(
+            f'LiDAR off after {self.idle_after:.0f} s without driving, asleep after '
+            f'{self.sleep_after:.0f} s without driving, touch or talking')
 
     def now(self):
         return self.get_clock().now().nanoseconds * 1e-9
 
+    def set_state(self, state):
+        self.state = state
+        self.publish_state()
+        self.set_governor(self.idle_governor if state == ASLEEP else self.awake_governor)
+
     def publish_state(self):
-        self.state_pub.publish(Bool(data=self.idle))
+        self.state_pub.publish(String(data=self.state))
 
     def set_governor(self, governor):
         paths = glob.glob('/sys/devices/system/cpu/cpufreq/policy*/scaling_governor')
@@ -110,29 +128,36 @@ class IdleManager(Node):
             client.call_async(Empty.Request())
 
     def activity(self, reason):
-        self.last_activity = self.now()
-        if self.idle:
-            self.wake(reason)
+        """Somebody wants the robot to drive: it needs the LiDAR."""
+        self.last_drive = self.last_contact = self.now()
+        if self.state != ACTIVE:
+            self.get_logger().info(f'Active, LiDAR on: {reason}')
+            self.starts = 1
+            self.command_lidar(self.start_scan)
+            self.set_state(ACTIVE)
 
-    def wake(self, reason):
-        self.get_logger().info(f'Waking up: {reason}')
-        self.idle = False
-        self.last_activity = self.now()
-        self.starts = 1
-        self.command_lidar(self.start_scan)
-        self.set_governor(self.awake_governor)
-        self.publish_state()
+    def contact(self, reason):
+        """Somebody is here: awake, but without driving the LiDAR stays off."""
+        self.last_contact = self.now()
+        if self.state == ASLEEP:
+            self.get_logger().info(f'Awake, LiDAR still off: {reason}')
+            self.set_state(IDLE)
 
-    def sleep(self):
-        self.get_logger().info('Going idle: LiDAR off')
-        self.idle = True
-        self.pending_goal = None
-        self.command_lidar(self.stop_scan)
-        self.set_governor(self.idle_governor)
-        self.publish_state()
+    def lidar_off(self, state):
+        self.get_logger().info(
+            'Asleep' if state == ASLEEP else 'Idle: LiDAR off until he has to drive')
+        if self.state == ACTIVE:
+            self.pending_goal = None
+            self.command_lidar(self.stop_scan)
+        self.set_state(state)
+
+    def on_activate(self, _, response):
+        self.activity('activate service')
+        response.success = True
+        return response
 
     def on_wake(self, _, response):
-        self.activity('wake service')
+        self.contact('touched or told to wake up')
         response.success = True
         return response
 
@@ -140,9 +165,14 @@ class IdleManager(Node):
         response.success = not self.navigating
         if self.navigating:
             response.message = 'A navigation goal is active'
-        elif not self.idle:
-            self.sleep()
+        elif self.state != ASLEEP:
+            self.lidar_off(ASLEEP)
         return response
+
+    def on_voice(self, msg):
+        # Keeps him awake, but does not wake him: "Good night" is said while he falls asleep.
+        if msg.data and self.state != ASLEEP:
+            self.last_contact = self.now()
 
     def on_scan(self, _):
         self.last_scan = self.now()
@@ -160,7 +190,7 @@ class IdleManager(Node):
     def on_goal(self, msg):
         if msg == self.resent_goal:
             return  # our own message
-        if self.idle or self.pending_goal is not None or self.scans_missing():
+        if self.state != ACTIVE or self.pending_goal is not None or self.scans_missing():
             self.pending_goal = msg
         self.activity('navigation goal')
 
@@ -169,14 +199,16 @@ class IdleManager(Node):
 
     def tick(self):
         now = self.now()
-        if self.idle:
+        if self.state != ACTIVE:
             # The driver starts scanning by itself when it restarts.
             if now - self.last_command > 5.0 and not self.scans_missing():
                 self.command_lidar(self.stop_scan)
+            if self.state == IDLE and now - self.last_contact > self.sleep_after:
+                self.lidar_off(ASLEEP)
             return
 
         if self.navigating:
-            self.last_activity = now
+            self.last_drive = self.last_contact = now
         if self.scans_missing():
             if now - self.last_command > self.start_timeout and now - self.last_scan > 3.0:
                 self.restart_lidar()
@@ -190,8 +222,8 @@ class IdleManager(Node):
                     goal.header.stamp = self.get_clock().now().to_msg()
                     self.resent_goal = goal
                     self.goal_pub.publish(goal)
-        if now - self.last_activity > self.idle_after:
-            self.sleep()
+        if now - self.last_drive > self.idle_after:
+            self.lidar_off(IDLE)
 
     def restart_lidar(self):
         self.starts += 1

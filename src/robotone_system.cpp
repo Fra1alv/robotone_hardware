@@ -191,6 +191,11 @@ bool RobotoneSystem::parse_config()
     config_.max_consecutive_errors = std::stoi(get_param(p, "max_consecutive_errors", "10"));
     config_.status_period_s = std::stod(get_param(p, "status_period", "1.0"));
 
+    config_.guard.max_error = std::stod(get_param(p, "max_position_error", "0.5"));
+    config_.guard.response_min = std::stod(get_param(p, "motor_response_min", "0.0"));
+    config_.guard.response_max = std::stod(get_param(p, "motor_response_max", "0.15"));
+    config_.guard.tolerance = std::stod(get_param(p, "position_error_tolerance", "0.25"));
+
     if (config_.serial_port.empty()) {
       RCLCPP_FATAL(get_logger(), "Hardware parameter 'serial_port' is required.");
       return false;
@@ -229,6 +234,13 @@ bool RobotoneSystem::parse_config()
     }
     if (config_.left_channel != 1 && config_.left_channel != 2) {
       RCLCPP_FATAL(get_logger(), "'left_channel' must be 1 or 2.");
+      return false;
+    }
+    if (
+      config_.guard.response_min < 0.0 ||
+      config_.guard.response_max < config_.guard.response_min)
+    {
+      RCLCPP_FATAL(get_logger(), "Needed: 0 <= 'motor_response_min' <= 'motor_response_max'.");
       return false;
     }
     if (config_.serial_timeout_s < 0.0 || config_.serial_timeout_s > 25.5) {
@@ -296,6 +308,9 @@ CallbackReturn RobotoneSystem::on_configure(const rclcpp_lifecycle::State &)
         roboclaw_.close();
         return CallbackReturn::ERROR;
       }
+      // The RoboClaw cannot go faster than this. Commanding more would only add position error.
+      const Side side = channel_index(kLeft) == static_cast<size_t>(motor - 1) ? kLeft : kRight;
+      max_velocity_[side] = qpps * kTwoPi / config_.encoder_counts_per_rev;
     }
   }
 
@@ -304,6 +319,29 @@ CallbackReturn RobotoneSystem::on_configure(const rclcpp_lifecycle::State &)
     roboclaw_.close();
     return CallbackReturn::ERROR;
   }
+
+  if (guarded()) {
+    guards_ = {WheelGuard(config_.guard), WheelGuard(config_.guard)};
+  } else {
+    RCLCPP_WARN(get_logger(), "The wheel guard is off: nobody checks that the wheels obey.");
+  }
+  if (!fault_pub_ && get_node()) {
+    fault_pub_ = get_node()->create_publisher<std_msgs::msg::String>(
+      "/motor_fault", rclcpp::QoS(1).transient_local());
+    error_pub_ = get_node()->create_publisher<std_msgs::msg::Float32MultiArray>(
+      "/wheel_position_error", rclcpp::SensorDataQoS());
+    reset_service_ = get_node()->create_service<std_srvs::srv::Trigger>(
+      "/reset_motor_fault", [this](
+                              const std::shared_ptr<std_srvs::srv::Trigger::Request>,
+                              std::shared_ptr<std_srvs::srv::Trigger::Response> response) {
+        reset_requested_ = true;
+        response->success = true;
+        response->message =
+          "Asked for. It only works while nothing commands the robot and its wheels stand still; "
+          "see /motor_fault.";
+      });
+  }
+  publish_fault();
   return CallbackReturn::SUCCESS;
 }
 
@@ -342,6 +380,11 @@ CallbackReturn RobotoneSystem::on_activate(const rclcpp_lifecycle::State &)
     have_counts_ = true;
   }
 
+  // A fault stays: stopping and starting the controllers is not a repair.
+  for (auto & guard : guards_) {
+    guard.reset();
+  }
+  reset_requested_ = false;
   velocity_ = {0.0, 0.0};
   command_ = {0.0, 0.0};
   read_errors_ = 0;
@@ -383,7 +426,12 @@ return_type RobotoneSystem::read(const rclcpp::Time & time, const rclcpp::Durati
 {
   const double dt = period.seconds();
 
+  std::array<double, 2> turned{{0.0, 0.0}};
   if (config_.mode == ControlMode::kVelocity) {
+    // Also counts when the encoders cannot be read: the wheels were commanded all the same.
+    for (Side side : {kLeft, kRight}) {
+      guards_[side].commanded(command_[side], dt);
+    }
     int32_t m1 = 0;
     int32_t m2 = 0;
     if (!roboclaw_.read_encoders(m1, m2)) {
@@ -399,6 +447,7 @@ return_type RobotoneSystem::read(const rclcpp::Time & time, const rclcpp::Durati
       const double angle = have_counts_ ? sign * delta * kTwoPi / config_.encoder_counts_per_rev
                                         : 0.0;
       position_[side] += angle;
+      turned[side] = angle;
       velocity_[side] = dt > 0.0 ? angle / dt : velocity_[side];
     }
     last_counts_ = counts;
@@ -417,6 +466,7 @@ return_type RobotoneSystem::read(const rclcpp::Time & time, const rclcpp::Durati
   }
 
   read_errors_ = 0;
+  watch_wheels(turned);
   poll_status(time);
   return return_type::OK;
 }
@@ -443,12 +493,27 @@ return_type RobotoneSystem::write(const rclcpp::Time &, const rclcpp::Duration &
       const double duty = velocity / config_.max_wheel_velocity;
       value = static_cast<int32_t>(std::lround(sign * duty * 32767.0));
     } else {
+      velocity = std::clamp(velocity, -max_velocity_[side], max_velocity_[side]);
       const double qpps = sign * velocity * config_.encoder_counts_per_rev / kTwoPi;
       const double limit = static_cast<double>(std::numeric_limits<int32_t>::max());
       value = static_cast<int32_t>(std::lround(std::clamp(qpps, -limit, limit)));
     }
     command_[side] = velocity;
     channel_value[channel_index(side)] = value;
+  }
+
+  if (!fault_.empty()) {
+    const bool commanded = std::fabs(command_[kLeft]) > 1e-3 || std::fabs(command_[kRight]) > 1e-3;
+    handle_reset_request(commanded);
+  }
+  if (!fault_.empty()) {
+    // Say "off" again in every cycle. Duty 0 does not use the encoders, so it always stops.
+    if (!stop_motors()) {
+      return record_comm_failure(write_errors_, "keep the motors off") ? return_type::ERROR
+                                                                       : return_type::OK;
+    }
+    write_errors_ = 0;
+    return return_type::OK;
   }
 
   const bool sent = config_.mode == ControlMode::kDuty
@@ -472,6 +537,66 @@ bool RobotoneSystem::stop_motors()
   command_ = {0.0, 0.0};
   // Duty 0 works in every mode and lets the motors freewheel to a stop.
   return roboclaw_.drive_duty(0, 0);
+}
+
+void RobotoneSystem::watch_wheels(const std::array<double, 2> & turned)
+{
+  if (!guarded() || !fault_.empty()) {
+    return;
+  }
+  const std::array<bool, 2> fine{
+    {guards_[kLeft].measured(turned[kLeft]), guards_[kRight].measured(turned[kRight])}};
+  if (error_pub_) {
+    std_msgs::msg::Float32MultiArray message;
+    message.data = {
+      static_cast<float>(guards_[kLeft].error()), static_cast<float>(guards_[kRight].error())};
+    error_pub_->publish(message);
+  }
+  for (Side side : {kLeft, kRight}) {
+    if (fine[side]) {
+      continue;
+    }
+    const double command = command_[side];
+    const bool stopped = stop_motors();
+    fault_ = std::string(side == kLeft ? "left" : "right") + " wheels " + guards_[side].describe();
+    RCLCPP_ERROR(
+      get_logger(),
+      "MOTOR FAULT: the %s (position error %.2f rad, limit %.2f; commanded %.1f rad/s, measured "
+      "%.1f rad/s). Both motors are off%s. Check motor and encoder wires, then call "
+      "/reset_motor_fault.",
+      fault_.c_str(), guards_[side].error(), config_.guard.max_error, command, velocity_[side],
+      stopped ? "" : " as soon as the RoboClaw answers");
+    reset_requested_ = false;
+    publish_fault();
+    return;
+  }
+}
+
+void RobotoneSystem::handle_reset_request(bool commanded)
+{
+  if (!reset_requested_.exchange(false)) {
+    return;
+  }
+  if (commanded || std::fabs(velocity_[kLeft]) > 0.3 || std::fabs(velocity_[kRight]) > 0.3) {
+    RCLCPP_WARN(
+      get_logger(), "Motor fault not reset: the robot is commanded to drive or still moves.");
+    return;
+  }
+  RCLCPP_WARN(get_logger(), "Motor fault reset (it was: %s).", fault_.c_str());
+  fault_.clear();
+  for (auto & guard : guards_) {
+    guard.reset();
+  }
+  publish_fault();
+}
+
+void RobotoneSystem::publish_fault()
+{
+  if (fault_pub_) {
+    std_msgs::msg::String message;
+    message.data = fault_;
+    fault_pub_->publish(message);
+  }
 }
 
 bool RobotoneSystem::record_comm_failure(int & counter, const char * what)

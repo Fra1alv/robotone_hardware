@@ -30,12 +30,18 @@
  *              Reported states are the commanded values (an estimate, not a measurement).
  *  - velocity: closed loop speed (command 37). Needs encoders and the RoboClaw velocity PID
  *              tuned in Motion Studio. States are measured from the encoder counters.
+ *
+ * In velocity mode a WheelGuard per side compares the commanded with the measured wheel
+ * position. If the difference is larger than `max_position_error`, both motors are switched off
+ * and stay off (/motor_fault, latched) until the service /reset_motor_fault is called. The
+ * current differences are on /wheel_position_error (left, right).
  */
 
 #ifndef ROBOTONE_HARDWARE__ROBOTONE_SYSTEM_HPP_
 #define ROBOTONE_HARDWARE__ROBOTONE_SYSTEM_HPP_
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -45,6 +51,10 @@
 #include "rclcpp/rclcpp.hpp"
 #include "rclcpp_lifecycle/state.hpp"
 #include "robotone_hardware/roboclaw_serial.hpp"
+#include "robotone_hardware/wheel_guard.hpp"
+#include "std_msgs/msg/float32_multi_array.hpp"
+#include "std_msgs/msg/string.hpp"
+#include "std_srvs/srv/trigger.hpp"
 
 namespace robotone
 {
@@ -102,6 +112,7 @@ private:
     double serial_timeout_s{0.5};    ///< RoboClaw stops the motors after this silence.
     int max_consecutive_errors{10};  ///< Communication failures tolerated before ERROR.
     double status_period_s{1.0};     ///< How often status and battery are polled.
+    WheelGuard::Config guard;        ///< Position error limit (velocity mode); 0 = no guard.
   };
 
   struct Joint
@@ -114,6 +125,15 @@ private:
   bool stop_motors();
   bool record_comm_failure(int & counter, const char * what);
   void poll_status(const rclcpp::Time & time);
+  bool guarded() const
+  {
+    return config_.mode == ControlMode::kVelocity && config_.guard.max_error > 0.0;
+  }
+  /// Check the position error of both sides; switches the motors off if it is too large.
+  void watch_wheels(const std::array<double, 2> & turned);
+  void publish_fault();
+  /// Leave the fault state if this was asked for and nothing commands or moves the robot.
+  void handle_reset_request(bool commanded);
   /// Map per side values to RoboClaw (M1, M2) order and back.
   size_t channel_index(Side side) const;
 
@@ -124,11 +144,18 @@ private:
   std::array<double, 2> position_{{0.0, 0.0}};  ///< rad, per side
   std::array<double, 2> velocity_{{0.0, 0.0}};  ///< rad/s, per side
   std::array<double, 2> command_{{0.0, 0.0}};   ///< rad/s, per side (last sent)
+  std::array<double, 2> max_velocity_{{0.0, 0.0}};  ///< rad/s, per side, from the QPPS setting
   std::array<int32_t, 2> last_counts_{{0, 0}};  ///< per RoboClaw channel (M1, M2)
   bool have_counts_{false};
   int read_errors_{0};   ///< Consecutive failed reads.
   int write_errors_{0};  ///< Consecutive failed writes.
   uint32_t last_status_{0};
+  std::array<WheelGuard, 2> guards_;        ///< per side
+  std::string fault_;                       ///< Why the motors are off, empty if all is well.
+  std::atomic<bool> reset_requested_{false};
+  rclcpp::Publisher<std_msgs::msg::String>::SharedPtr fault_pub_;
+  rclcpp::Publisher<std_msgs::msg::Float32MultiArray>::SharedPtr error_pub_;
+  rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr reset_service_;
   double last_status_poll_s_{-1.0e9};  ///< Time of the last status poll, seconds.
 };
 

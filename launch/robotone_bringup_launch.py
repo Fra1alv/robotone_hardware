@@ -47,9 +47,12 @@ def generate_launch_description():
         DeclareLaunchArgument('rviz', default_value='false', description='Run rviz'),
         DeclareLaunchArgument('lidar', default_value='false',
                               description='Run the YDLIDAR X4 driver (needs ydlidar_ros2_driver)'),
-        DeclareLaunchArgument('idle_after', default_value='180.0',
-                              description='Seconds without activity before the LiDAR is '
+        DeclareLaunchArgument('idle_after', default_value='60.0',
+                              description='Seconds without driving before the LiDAR is '
                                           'switched off to save battery (needs lidar:=true)'),
+        DeclareLaunchArgument('sleep_after', default_value='180.0',
+                              description='Seconds without driving, touch or talking before '
+                                          'the robot sleeps (needs lidar:=true)'),
         DeclareLaunchArgument('lidar_config', default_value=lidar_config_path,
                               description='YDLIDAR driver parameters'),
         DeclareLaunchArgument('log_level', default_value='info',
@@ -128,14 +131,15 @@ def generate_launch_description():
         condition=IfCondition(LaunchConfiguration('teleop')),
     )
 
-    # Switches the LiDAR off while the robot has nothing to do.
+    # Switches the LiDAR off while the robot does not drive, and lets it sleep later.
     idle_manager_node = Node(
         package='robotone_hardware',
         executable='idle_manager.py',
         name='idle_manager',
         output='screen',
-        parameters=[{'idle_after': ParameterValue(LaunchConfiguration('idle_after'),
-                                                  value_type=float)}],
+        parameters=[{
+            name: ParameterValue(LaunchConfiguration(name), value_type=float)
+            for name in ('idle_after', 'sleep_after')}],
         respawn=True,
         respawn_delay=5.0,
         condition=IfCondition(LaunchConfiguration('lidar')),

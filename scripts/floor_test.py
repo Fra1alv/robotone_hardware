@@ -6,6 +6,7 @@ Used to calibrate the diff_drive_controller on the floor: compare the result
 with a tape measure. 'straight' checks wheel_radius, 'turn' checks
 wheel_separation_multiplier (see config/robotone_controllers.yaml).
 The robot moves on its own: clear the area first and keep the joystick idle.
+Like everywhere, it never drives without the LiDAR: it starts it first and stops if it goes quiet.
 
 Usage:  ros2 run robotone_hardware floor_test.py straight <speed m/s> <seconds>
         ros2 run robotone_hardware floor_test.py turn <rate rad/s> <seconds>
@@ -19,6 +20,9 @@ import time
 import rclpy
 from geometry_msgs.msg import TwistStamped
 from nav_msgs.msg import Odometry
+from rclpy.qos import qos_profile_sensor_data
+from sensor_msgs.msg import LaserScan
+from std_srvs.srv import Trigger
 
 
 class FloorTest:
@@ -26,6 +30,10 @@ class FloorTest:
         self.node = node
         self.pub = node.create_publisher(TwistStamped, '/diff_drive_controller/cmd_vel', 10)
         node.create_subscription(Odometry, '/diff_drive_controller/odom', self.on_odom, 50)
+        node.create_subscription(LaserScan, '/scan', self.on_scan, qos_profile_sensor_data)
+        self.lidar_on = node.create_client(Trigger, '/idle_manager/activate')
+        self.scans = 0
+        self.last_scan = -math.inf
         self.x = self.y = None
         self.yaw_unwrapped = 0.0
         self.last_yaw = None
@@ -41,9 +49,24 @@ class FloorTest:
         self.last_yaw = yaw
         self.x, self.y = p.position.x, p.position.y
 
+    def on_scan(self, _):
+        self.scans += 1
+        self.last_scan = time.monotonic()
+
+    def wait_for_lidar(self):
+        if self.lidar_on.wait_for_service(timeout_sec=3.0):
+            self.lidar_on.call_async(Trigger.Request())
+        self.scans, deadline = 0, time.monotonic() + 15
+        while self.scans < 5 and time.monotonic() < deadline:
+            rclpy.spin_once(self.node, timeout_sec=0.1)
+        return self.scans >= 5
+
     def spin_for(self, seconds, vx=0.0, wz=0.0):
         end = time.monotonic() + seconds
         while time.monotonic() < end:
+            if (vx or wz) and time.monotonic() - self.last_scan > 1.0:
+                print('STOPPED: no data from the LiDAR', flush=True)
+                return
             msg = TwistStamped()
             msg.header.stamp = self.node.get_clock().now().to_msg()
             msg.header.frame_id = 'base_link'
@@ -65,6 +88,8 @@ def main():
         rclpy.spin_once(node, timeout_sec=0.1)
     if t.x is None:
         sys.exit('No odometry on /diff_drive_controller/odom - is the robot stack running?')
+    if not t.wait_for_lidar():
+        sys.exit('Not driving: no data from the LiDAR on /scan')
     t.spin_for(0.5)  # settle, zero command
     x0, y0, yaw0 = t.x, t.y, t.yaw_unwrapped
     print(f'Driving {mode} {value} for {seconds} s ...', flush=True)

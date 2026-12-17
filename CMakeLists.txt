@@ -10,6 +10,8 @@ find_package(hardware_interface REQUIRED)
 find_package(pluginlib REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(rclcpp_lifecycle REQUIRED)
+find_package(std_msgs REQUIRED)
+find_package(std_srvs REQUIRED)
 
 # RoboClaw packet serial driver (no ROS dependencies)
 add_library(roboclaw_serial STATIC src/roboclaw_serial.cpp)
@@ -27,7 +29,9 @@ target_link_libraries(${PROJECT_NAME} PUBLIC
   hardware_interface::hardware_interface
   pluginlib::pluginlib
   rclcpp::rclcpp
-  rclcpp_lifecycle::rclcpp_lifecycle)
+  rclcpp_lifecycle::rclcpp_lifecycle
+  ${std_msgs_TARGETS}
+  ${std_srvs_TARGETS})
 
 pluginlib_export_plugin_description_file(hardware_interface robotone_hardware.xml)
 
@@ -49,6 +53,8 @@ if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
   ament_add_gtest(test_roboclaw_serial test/test_roboclaw_serial.cpp)
   target_link_libraries(test_roboclaw_serial roboclaw_serial util)
+  ament_add_gtest(test_wheel_guard test/test_wheel_guard.cpp)
+  target_include_directories(test_wheel_guard PRIVATE include)
 
   find_package(ament_lint_auto REQUIRED)
   set(ament_cmake_copyright_FOUND TRUE)
@@ -60,5 +66,5 @@ if(BUILD_TESTING)
 endif()
 
 ament_export_targets(export_${PROJECT_NAME} HAS_LIBRARY_TARGET)
-ament_export_dependencies(hardware_interface pluginlib rclcpp rclcpp_lifecycle)
+ament_export_dependencies(hardware_interface pluginlib rclcpp rclcpp_lifecycle std_msgs std_srvs)
 ament_package()
