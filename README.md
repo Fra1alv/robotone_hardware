@@ -69,7 +69,7 @@ All settings are in `robotone_description/config/description_config.yaml` under
 off, so machines without the driver can still run the launch. Connect the adapter board's USB-C
 (data) port to the robot's computer; the micro-USB port is for extra 5 V power if needed.
 
-The launch starts the driver through `scripts/lidar_motor_start.py`, which spins the LiDAR up first, also
+The launch starts the driver through `lidar_motor_start`, which spins the LiDAR up first, also
 before every respawn: the driver alone can get stuck on "Failed to start the lidar" with the motor still.
 
 The driver is not in `robotone.repos`, because it needs YDLIDAR's SDK. On the robot's computer:
@@ -141,11 +141,11 @@ or the tuning is lost on power off. At start-up the driver reads the PID of both
 refuses to start if QPPS is 0, or P and I are both 0.
 
 ## Floor calibration
-`scripts/floor_test.py` drives a fixed move and prints what the odometry measured. Compare it
+`floor_test` drives a fixed move and prints what the odometry measured. Compare it
 with a tape measure. The robot moves on its own, so clear the area first.
 ```bash
-ros2 run robotone_hardware floor_test.py straight 0.2 5     # about 1 m: checks wheel_radius
-ros2 run robotone_hardware floor_test.py turn 0.5 25.13     # 2 turns: checks wheel_separation_multiplier
+ros2 run robotone_hardware floor_test straight 0.2 5     # about 1 m: checks wheel_radius
+ros2 run robotone_hardware floor_test turn 0.5 25.13     # 2 turns: checks wheel_separation_multiplier
 ```
 Skid steer wheels slip sideways when turning, so the effective wheel separation is larger than the
 real one. If the robot turns less than the odometry says, multiply `wheel_separation_multiplier`

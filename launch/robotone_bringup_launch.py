@@ -37,7 +37,7 @@ def generate_launch_description():
 
     lidar_motor_start = PathJoinSubstitution([
         FindPackagePrefix('robotone_hardware'), 'lib', 'robotone_hardware',
-        'lidar_motor_start.py'])
+        'lidar_motor_start'])
 
     rviz_config_path = PathJoinSubstitution([
         FindPackageShare('robotone_visualization'), 'rviz', 'robotone_config.rviz'])

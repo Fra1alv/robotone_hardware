@@ -207,7 +207,7 @@ void IdleManager::RestartLidar()
     CommandLidar(start_scan_);
     return;
   }
-  // The launch file restarts the driver, after spinning the motor up with lidar_motor_start.py.
+  // The launch file restarts the driver, after spinning the motor up with lidar_motor_start.
   // That takes longer than a plain start.
   RCLCPP_WARN(this->get_logger(), "Still no scans: restarting the LiDAR driver");
   starts_ = 0;

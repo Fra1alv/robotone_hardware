@@ -60,7 +60,20 @@ target_link_libraries(idle_manager rclcpp::rclcpp
   ${action_msgs_TARGETS} ${geometry_msgs_TARGETS} ${nav_msgs_TARGETS}
   ${sensor_msgs_TARGETS} ${std_msgs_TARGETS} ${std_srvs_TARGETS})
 
-install(TARGETS cmd_vel_arbiter idle_manager imu_node DESTINATION lib/${PROJECT_NAME})
+# Spins the LiDAR up before its driver starts (no ROS dependencies)
+add_executable(lidar_motor_start src/lidar_motor.cpp src/lidar_motor_start.cpp)
+target_compile_features(lidar_motor_start PUBLIC cxx_std_17)
+target_include_directories(lidar_motor_start PRIVATE include)
+
+# Drives a fixed move, to calibrate the odometry
+add_executable(floor_test src/floor_test.cpp src/floor_test_node.cpp)
+target_compile_features(floor_test PUBLIC cxx_std_17)
+target_include_directories(floor_test PRIVATE include)
+target_link_libraries(floor_test rclcpp::rclcpp
+  ${geometry_msgs_TARGETS} ${nav_msgs_TARGETS} ${sensor_msgs_TARGETS} ${std_srvs_TARGETS})
+
+install(TARGETS cmd_vel_arbiter floor_test idle_manager imu_node lidar_motor_start
+  DESTINATION lib/${PROJECT_NAME})
 install(DIRECTORY include/ DESTINATION include/${PROJECT_NAME})
 install(TARGETS roboclaw_serial ${PROJECT_NAME}
   EXPORT export_${PROJECT_NAME}
@@ -68,10 +81,6 @@ install(TARGETS roboclaw_serial ${PROJECT_NAME}
   LIBRARY DESTINATION lib
   RUNTIME DESTINATION bin)
 install(DIRECTORY config launch systemd DESTINATION share/${PROJECT_NAME} USE_SOURCE_PERMISSIONS)
-install(PROGRAMS
-  scripts/floor_test.py
-  scripts/lidar_motor_start.py
-  DESTINATION lib/${PROJECT_NAME})
 
 if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
@@ -91,6 +100,14 @@ if(BUILD_TESTING)
   target_link_libraries(test_idle_manager rclcpp::rclcpp
     ${action_msgs_TARGETS} ${geometry_msgs_TARGETS} ${nav_msgs_TARGETS}
     ${sensor_msgs_TARGETS} ${std_msgs_TARGETS} ${std_srvs_TARGETS})
+
+  ament_add_gtest(test_lidar_motor test/test_lidar_motor.cpp src/lidar_motor.cpp)
+  target_include_directories(test_lidar_motor PRIVATE include)
+  target_link_libraries(test_lidar_motor util)
+  ament_add_gtest(test_floor_test test/test_floor_test.cpp src/floor_test.cpp TIMEOUT 120)
+  target_include_directories(test_floor_test PRIVATE include)
+  target_link_libraries(test_floor_test rclcpp::rclcpp
+    ${geometry_msgs_TARGETS} ${nav_msgs_TARGETS} ${sensor_msgs_TARGETS} ${std_srvs_TARGETS})
 
   find_package(ament_lint_auto REQUIRED)
   set(ament_cmake_copyright_FOUND TRUE)
