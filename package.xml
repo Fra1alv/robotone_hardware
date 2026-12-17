@@ -9,6 +9,8 @@
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 
+  <depend>action_msgs</depend>
+  <depend>geometry_msgs</depend>
   <depend>hardware_interface</depend>
   <depend>nav_msgs</depend>
   <depend>pluginlib</depend>
@@ -18,11 +20,9 @@
   <depend>std_msgs</depend>
   <depend>std_srvs</depend>
 
-  <exec_depend>action_msgs</exec_depend>
   <exec_depend>controller_manager</exec_depend>
   <exec_depend>diff_drive_controller</exec_depend>
   <exec_depend>joint_state_broadcaster</exec_depend>
-  <exec_depend>geometry_msgs</exec_depend>
   <exec_depend>python3-serial</exec_depend>
   <exec_depend>rclpy</exec_depend>
   <exec_depend>robot_localization</exec_depend>
@@ -30,7 +30,6 @@
   <exec_depend>robotone_description</exec_depend>
   <exec_depend>robotone_joystick</exec_depend>
   <exec_depend>robotone_teleop</exec_depend>
-  <exec_depend>rosidl_runtime_py</exec_depend>
   <exec_depend>xacro</exec_depend>
 
   <test_depend>ament_cmake_gtest</test_depend>

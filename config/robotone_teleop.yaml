@@ -1,7 +1,7 @@
 # Joystick driving on the real robot. The simulation uses robotone_teleop/config/teleop_config.yaml.
 robotone_teleop_node:
   ros__parameters:
-    # Goes through cmd_vel_arbiter.py, which shares the robot between joystick and navigation.
+    # Goes through cmd_vel_arbiter, which shares the robot between joystick and navigation.
     topic_name: /cmd_vel_joy
     subscription_name: /robotone_joystick
     debug: false

@@ -122,7 +122,7 @@ Measured on 2026-12-17: turned by about 170 deg in the air, the gyro was less th
 wheels noticed nothing. In normal driving AMCL's position is about as good without the IMU (4 to 5 cm).
 
 ## Who may drive, and when
-`cmd_vel_arbiter.py` is the only publisher to the controller. It runs on the robot (`arbiter:=true`, set
+`cmd_vel_arbiter` is the only publisher to the controller. It runs on the robot (`arbiter:=true`, set
 by the boot service; it also starts with the local teleop). Only one may run in the whole network:
 
 - Holding the enable button (X) gives the joystick control and cancels the navigation goal.

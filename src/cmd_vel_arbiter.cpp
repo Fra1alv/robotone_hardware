@@ -1,0 +1,221 @@
+/**
+ * Copyright (C) 2026 A. Freire
+ *
+ * This file is part of RobotOne
+ *
+ * RobotOne is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * RobotOne is distributed in the hope that it will be useful
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with RobotOne. If not, see <http://www.gnu.org/licenses/>.
+ *
+ * @file cmd_vel_arbiter.cpp
+ * @version 0.1.0
+ * @date 2026-12-17
+ * @brief Implementation of the CmdVelArbiter ROS 2 node, which decides if the joystick or the
+ * navigation drives the robot.
+ *
+ */
+
+#include "robotone_hardware/cmd_vel_arbiter.hpp"
+
+#include <cmath>
+#include <memory>
+#include <sstream>
+#include <stdexcept>
+
+namespace robotone
+{
+namespace hardware
+{
+namespace
+{
+constexpr const char * kNavActions[] = {
+  "navigate_to_pose", "navigate_through_poses", "follow_waypoints"};
+constexpr double kMoving = 1e-3;        ///< m/s and rad/s, anything slower is a stop
+constexpr double kCancelAgain = 1.0;    ///< Seconds before a goal that still drives is cancelled again
+constexpr int kLogPeriod = 2000;        ///< Milliseconds between two equal warnings
+}  // namespace
+
+CmdVelArbiter::CmdVelArbiter(const std::string & name, const rclcpp::NodeOptions & options)
+: rclcpp::Node(name, options)
+{
+  config_.enable_button = this->declare_parameter<int64_t>("enable_button", 2);
+  config_.joy_timeout = this->declare_parameter<double>("joy_timeout", 0.5);
+  config_.nav_timeout = this->declare_parameter<double>("nav_timeout", 0.5);
+  config_.release_time = this->declare_parameter<double>("release_time", 1.0);
+  config_.sensor_timeout = this->declare_parameter<double>("sensor_timeout", 1.0);
+  config_.sensor_confirm_count = this->declare_parameter<int64_t>("sensor_confirm_count", 5);
+
+  // Setup the publisher first: the subscriptions use it
+  cmd_vel_pub_ = this->create_publisher<geometry_msgs::msg::TwistStamped>("cmd_vel_out", 10);
+
+  // Sensors to confirm before moving, as "topic type". For the IMU, add:
+  // "/imu/data_raw sensor_msgs/msg/Imu"
+  const auto entries = this->declare_parameter<std::vector<std::string>>(
+    "required_sensors", {"/scan sensor_msgs/msg/LaserScan"});
+  sensors_.reserve(entries.size());
+  for (const auto & entry : entries) {
+    if (!entry.empty()) {
+      AddSensor(entry);
+    }
+  }
+
+  // Setup the clients that cancel the navigation goals
+  for (const char * action : kNavActions) {
+    cancel_clients_.push_back(
+      this->create_client<action_msgs::srv::CancelGoal>(
+        "/" + std::string(action) + "/_action/cancel_goal"));
+  }
+
+  // Setup the subscribers
+  joy_sub_ = this->create_subscription<sensor_msgs::msg::Joy>(
+    "joy", 10, std::bind(&CmdVelArbiter::JoyCallBack, this, std::placeholders::_1));
+  joy_cmd_sub_ = this->create_subscription<geometry_msgs::msg::TwistStamped>(
+    "cmd_vel_joy", 10, std::bind(&CmdVelArbiter::JoyCommandCallBack, this, std::placeholders::_1));
+  nav_cmd_sub_ = this->create_subscription<geometry_msgs::msg::TwistStamped>(
+    "cmd_vel_nav", 10, std::bind(&CmdVelArbiter::NavCommandCallBack, this, std::placeholders::_1));
+  localized_sub_ = this->create_subscription<std_msgs::msg::Bool>(
+    "/localized", rclcpp::QoS(1).transient_local(),
+    [this](const std_msgs::msg::Bool::ConstSharedPtr & msg) {localized_ = msg->data;});
+}
+
+void CmdVelArbiter::AddSensor(const std::string & entry)
+{
+  std::istringstream words(entry);
+  std::string type, rest;
+  Sensor sensor;
+  if (!(words >> sensor.topic >> type) || words >> rest) {
+    throw std::invalid_argument("required_sensors: '" + entry + "' is not 'topic type'");
+  }
+
+  // The content does not matter, so any message type works without being decoded.
+  const size_t index = sensors_.size();
+  sensor.subscription = this->create_generic_subscription(
+    sensor.topic, type, rclcpp::SensorDataQoS(),
+    [this, index](std::shared_ptr<rclcpp::SerializedMessage>) {
+      Sensor & sender = sensors_[index];
+      sender.count = Recent(sender.last, config_.sensor_timeout) ? sender.count + 1 : 1;
+      sender.last = steady_clock_.now();
+    });
+  sensors_.push_back(sensor);
+}
+
+void CmdVelArbiter::JoyCallBack(const sensor_msgs::msg::Joy::ConstSharedPtr & joy_msg)
+{
+  last_joy_ = steady_clock_.now();
+  const auto button = config_.enable_button;
+  const bool held = button >= 0 && static_cast<size_t>(button) < joy_msg->buttons.size() &&
+    joy_msg->buttons[button] != 0;
+
+  if (held && !held_) {
+    if (Recent(last_nav_, config_.nav_timeout)) {
+      RCLCPP_INFO(this->get_logger(), "Joystick takeover: cancelling the navigation goal");
+    }
+    blocked_ = true;
+    last_nav_moving_ = steady_clock_.now();
+    CancelNavigation();
+  }
+  held_ = held;
+}
+
+void CmdVelArbiter::JoyCommandCallBack(
+  const geometry_msgs::msg::TwistStamped::ConstSharedPtr & cmd_msg)
+{
+  // Zeros from a released joystick only pass while navigation is not driving.
+  if (held_ || !NavAllowed() || !Recent(last_nav_, config_.nav_timeout)) {
+    Send(*cmd_msg);
+  }
+}
+
+void CmdVelArbiter::NavCommandCallBack(
+  const geometry_msgs::msg::TwistStamped::ConstSharedPtr & cmd_msg)
+{
+  last_nav_ = steady_clock_.now();
+  if (IsMoving(*cmd_msg)) {
+    if (blocked_ && !Recent(last_nav_moving_, config_.release_time)) {
+      // Quiet long enough since the takeover: this is a new goal.
+      blocked_ = held_;
+    }
+    last_nav_moving_ = steady_clock_.now();
+    if (blocked_ && !Recent(last_cancel_, kCancelAgain)) {
+      CancelNavigation();
+    }
+  }
+
+  if (NavAllowed()) {
+    Send(*cmd_msg);
+  } else if (!Recent(last_joy_, config_.joy_timeout)) {
+    // Nothing is forwarded, so the controller's own timeout stops the robot.
+    RCLCPP_WARN_THROTTLE(
+      this->get_logger(), steady_clock_, kLogPeriod,
+      "Navigation blocked: no joystick messages, so there would be no way to stop it");
+  } else if (!localized_) {
+    RCLCPP_WARN_THROTTLE(
+      this->get_logger(), steady_clock_, kLogPeriod,
+      "Navigation blocked: the robot does not know where he is");
+  }
+}
+
+void CmdVelArbiter::Send(const geometry_msgs::msg::TwistStamped & cmd_msg)
+{
+  std::string missing;
+  if (IsMoving(cmd_msg)) {
+    for (const auto & sensor : sensors_) {
+      if (sensor.count < config_.sensor_confirm_count ||
+        !Recent(sensor.last, config_.sensor_timeout))
+      {
+        missing += (missing.empty() ? "" : ", ") + sensor.topic;
+      }
+    }
+  }
+  if (missing.empty()) {
+    cmd_vel_pub_->publish(cmd_msg);
+    return;
+  }
+
+  RCLCPP_WARN_THROTTLE(
+    this->get_logger(), steady_clock_, kLogPeriod, "Not moving: waiting for %s", missing.c_str());
+  geometry_msgs::msg::TwistStamped stop_msg;
+  stop_msg.header = cmd_msg.header;
+  cmd_vel_pub_->publish(stop_msg);
+}
+
+void CmdVelArbiter::CancelNavigation()
+{
+  last_cancel_ = steady_clock_.now();
+  for (const auto & client : cancel_clients_) {
+    if (client->service_is_ready()) {
+      // Nobody waits for the answers, so forget the ones that never came.
+      client->prune_pending_requests();
+      // An empty request (no goal id, no time) cancels every goal.
+      client->async_send_request(std::make_shared<action_msgs::srv::CancelGoal::Request>());
+    }
+  }
+}
+
+bool CmdVelArbiter::NavAllowed()
+{
+  return localized_ && !held_ && !blocked_ && Recent(last_joy_, config_.joy_timeout);
+}
+
+bool CmdVelArbiter::Recent(const std::optional<rclcpp::Time> & time, double seconds)
+{
+  return time && (steady_clock_.now() - *time).seconds() < seconds;
+}
+
+bool CmdVelArbiter::IsMoving(const geometry_msgs::msg::TwistStamped & cmd_msg)
+{
+  return std::abs(cmd_msg.twist.linear.x) > kMoving || std::abs(cmd_msg.twist.angular.z) > kMoving;
+}
+
+}  // namespace hardware
+
+}  // namespace robotone

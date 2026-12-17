@@ -153,7 +153,7 @@ def generate_launch_description():
     # The only publisher to the controller: the joystick always wins over Nav2.
     cmd_vel_arbiter_node = Node(
         package='robotone_hardware',
-        executable='cmd_vel_arbiter.py',
+        executable='cmd_vel_arbiter',
         name='cmd_vel_arbiter',
         output='screen',
         remappings=[

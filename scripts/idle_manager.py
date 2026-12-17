@@ -2,7 +2,7 @@
 """
 Save battery while the robot has nothing to do, in two steps.
 
-- active: the LiDAR runs. Only here the robot may drive (see cmd_vel_arbiter.py).
+- active: the LiDAR runs. Only here the robot may drive (see cmd_vel_arbiter).
 - idle: after idle_after seconds without driving the LiDAR is off (motor and laser). He still
   looks around, talks and reacts.
 - asleep: after sleep_after seconds in which nobody drove, touched or talked to him the eyes are

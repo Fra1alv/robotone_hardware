@@ -6,6 +6,8 @@ if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
 endif()
 
 find_package(ament_cmake REQUIRED)
+find_package(action_msgs REQUIRED)
+find_package(geometry_msgs REQUIRED)
 find_package(hardware_interface REQUIRED)
 find_package(nav_msgs REQUIRED)
 find_package(pluginlib REQUIRED)
@@ -43,7 +45,14 @@ target_compile_features(imu_node PUBLIC cxx_std_17)
 target_include_directories(imu_node PRIVATE include)
 target_link_libraries(imu_node rclcpp::rclcpp ${nav_msgs_TARGETS} ${sensor_msgs_TARGETS})
 
-install(TARGETS imu_node DESTINATION lib/${PROJECT_NAME})
+# Joystick or navigation: who drives
+add_executable(cmd_vel_arbiter src/cmd_vel_arbiter.cpp src/cmd_vel_arbiter_node.cpp)
+target_compile_features(cmd_vel_arbiter PUBLIC cxx_std_17)
+target_include_directories(cmd_vel_arbiter PRIVATE include)
+target_link_libraries(cmd_vel_arbiter rclcpp::rclcpp
+  ${action_msgs_TARGETS} ${geometry_msgs_TARGETS} ${sensor_msgs_TARGETS} ${std_msgs_TARGETS})
+
+install(TARGETS cmd_vel_arbiter imu_node DESTINATION lib/${PROJECT_NAME})
 install(DIRECTORY include/ DESTINATION include/${PROJECT_NAME})
 install(TARGETS roboclaw_serial ${PROJECT_NAME}
   EXPORT export_${PROJECT_NAME}
@@ -52,7 +61,6 @@ install(TARGETS roboclaw_serial ${PROJECT_NAME}
   RUNTIME DESTINATION bin)
 install(DIRECTORY config launch systemd DESTINATION share/${PROJECT_NAME} USE_SOURCE_PERMISSIONS)
 install(PROGRAMS
-  scripts/cmd_vel_arbiter.py
   scripts/floor_test.py
   scripts/idle_manager.py
   scripts/lidar_motor_start.py
@@ -66,6 +74,10 @@ if(BUILD_TESTING)
   target_include_directories(test_wheel_guard PRIVATE include)
   ament_add_gtest(test_gyro_bias test/test_gyro_bias.cpp)
   target_include_directories(test_gyro_bias PRIVATE include)
+  ament_add_gtest(test_cmd_vel_arbiter test/test_cmd_vel_arbiter.cpp src/cmd_vel_arbiter.cpp)
+  target_include_directories(test_cmd_vel_arbiter PRIVATE include)
+  target_link_libraries(test_cmd_vel_arbiter rclcpp::rclcpp
+    ${action_msgs_TARGETS} ${geometry_msgs_TARGETS} ${sensor_msgs_TARGETS} ${std_msgs_TARGETS})
 
   find_package(ament_lint_auto REQUIRED)
   set(ament_cmake_copyright_FOUND TRUE)
