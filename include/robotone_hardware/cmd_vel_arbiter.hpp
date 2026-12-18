@@ -28,6 +28,10 @@
  *   the button with the stick centred is therefore a stop.
  * - Otherwise: navigation drives, but only while the joystick is alive, so there is always a way to
  *   stop it. After a takeover the navigation stays blocked until it has really stopped.
+ * - The move that frees him from a wall (get_free, robotone_navigation) has its own input, because the
+ *   collision_monitor stops every command when something is closer than 2 cm. It checks every scan
+ *   itself. The same rules apply as for the navigation, it is always slow, and while it drives the
+ *   commands of the navigation are ignored. When it goes silent the navigation is back.
  * - The navigation does not drive while the robot does not know where he is (/localized).
  * - The robot never drives without its LiDAR: nobody drives until every required sensor is
  *   confirmed to be working, and the robot stops if one goes quiet. This is also true for the
@@ -49,6 +53,7 @@
 #include <rclcpp/rclcpp.hpp>
 #include <sensor_msgs/msg/joy.hpp>
 #include <std_msgs/msg/bool.hpp>
+#include <std_msgs/msg/string.hpp>
 
 namespace robotone
 {
@@ -104,12 +109,21 @@ private:
   /// Passes a joystick command on, unless the navigation drives.
   void JoyCommandCallBack(const geometry_msgs::msg::TwistStamped::ConstSharedPtr & cmd_msg);
 
+  /// Passes a slow command of the freeing move on, if the navigation may drive.
+  void FreeCommandCallBack(const geometry_msgs::msg::TwistStamped::ConstSharedPtr & cmd_msg);
+
   /// Passes a navigation command on, if the navigation may drive.
   void NavCommandCallBack(const geometry_msgs::msg::TwistStamped::ConstSharedPtr & cmd_msg);
+
+  /// The rules for the navigation and the freeing move.
+  void Drive(const geometry_msgs::msg::TwistStamped & cmd_msg);
 
   /// Publishes a command, or a stop if a required sensor is not confirmed. Returns the missing
   /// sensors, or "" if the command was sent.
   std::string Send(const geometry_msgs::msg::TwistStamped & cmd_msg);
+
+  /// The joystick has control: cancels the goals and keeps the navigation out until it has stopped.
+  void TakeOver();
 
   /// Cancels every goal of the navigation.
   void CancelNavigation();
@@ -131,9 +145,11 @@ private:
 
   bool held_{false};      ///< The enable button is held.
   bool blocked_{false};   ///< The navigation has to stop first, after a takeover.
+  bool helped_{false};    ///< He is stuck and waits for help (call_for_help): the goal stays.
   bool localized_{true};  ///< Without place_finder (robotone_navigation) he counts as localized.
   std::optional<rclcpp::Time> last_joy_;
-  std::optional<rclcpp::Time> last_nav_;
+  std::optional<rclcpp::Time> last_nav_;         ///< Of the navigation or the freeing move
+  std::optional<rclcpp::Time> last_free_;
   std::optional<rclcpp::Time> last_nav_moving_;
   std::optional<rclcpp::Time> last_cancel_;
   /// Since when the navigation wants to move but the joystick or a sensor is missing.
@@ -144,7 +160,9 @@ private:
   rclcpp::Subscription<sensor_msgs::msg::Joy>::SharedPtr joy_sub_;
   rclcpp::Subscription<geometry_msgs::msg::TwistStamped>::SharedPtr joy_cmd_sub_;
   rclcpp::Subscription<geometry_msgs::msg::TwistStamped>::SharedPtr nav_cmd_sub_;
+  rclcpp::Subscription<geometry_msgs::msg::TwistStamped>::SharedPtr free_cmd_sub_;
   rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr localized_sub_;
+  rclcpp::Subscription<std_msgs::msg::String>::SharedPtr help_sub_;
   std::vector<rclcpp::Client<action_msgs::srv::CancelGoal>::SharedPtr> cancel_clients_;
 };
 

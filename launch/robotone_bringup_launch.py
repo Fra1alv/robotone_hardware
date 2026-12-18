@@ -162,6 +162,7 @@ def generate_launch_description():
             ('joy', '/robotone_joystick'),
             ('cmd_vel_joy', '/cmd_vel_joy'),
             ('cmd_vel_nav', '/cmd_vel_nav'),
+            ('cmd_vel_free', '/cmd_vel_free'),
             ('cmd_vel_out', '/diff_drive_controller/cmd_vel'),
         ],
         respawn=True,

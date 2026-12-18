@@ -26,6 +26,7 @@
 
 #include "robotone_hardware/cmd_vel_arbiter.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <memory>
 #include <sstream>
@@ -41,6 +42,9 @@ constexpr const char * kNavActions[] = {
   "navigate_to_pose", "navigate_through_poses", "follow_waypoints"};
 constexpr double kMoving = 1e-3;        ///< m/s and rad/s, anything slower is a stop
 constexpr double kCancelAgain = 1.0;    ///< Seconds before a goal that still drives is cancelled again
+constexpr double kFreeTimeout = 0.3;     ///< Seconds the navigation stays out after a freeing command
+constexpr double kFreeSpeed = 0.10;      ///< m/s, the freeing move is never faster
+constexpr double kFreeTurn = 0.35;       ///< rad/s
 constexpr int kLogPeriod = 2000;        ///< Milliseconds between two equal warnings
 }  // namespace
 
@@ -83,9 +87,16 @@ CmdVelArbiter::CmdVelArbiter(const std::string & name, const rclcpp::NodeOptions
     "cmd_vel_joy", 10, std::bind(&CmdVelArbiter::JoyCommandCallBack, this, std::placeholders::_1));
   nav_cmd_sub_ = this->create_subscription<geometry_msgs::msg::TwistStamped>(
     "cmd_vel_nav", 10, std::bind(&CmdVelArbiter::NavCommandCallBack, this, std::placeholders::_1));
+  free_cmd_sub_ = this->create_subscription<geometry_msgs::msg::TwistStamped>(
+    "cmd_vel_free", 10, std::bind(&CmdVelArbiter::FreeCommandCallBack, this, std::placeholders::_1));
   localized_sub_ = this->create_subscription<std_msgs::msg::Bool>(
     "/localized", rclcpp::QoS(1).transient_local(),
     [this](const std_msgs::msg::Bool::ConstSharedPtr & msg) {localized_ = msg->data;});
+  help_sub_ = this->create_subscription<std_msgs::msg::String>(
+    "/help", rclcpp::QoS(1).transient_local(),
+    [this](const std_msgs::msg::String::ConstSharedPtr & msg) {
+      helped_ = msg->data == "waiting" || msg->data == "going on";
+    });
 }
 
 void CmdVelArbiter::AddSensor(const std::string & entry)
@@ -117,12 +128,12 @@ void CmdVelArbiter::JoyCallBack(const sensor_msgs::msg::Joy::ConstSharedPtr & jo
     joy_msg->buttons[button] != 0;
 
   if (held && !held_) {
-    if (Recent(last_nav_, config_.nav_timeout)) {
-      RCLCPP_INFO(this->get_logger(), "Joystick takeover: cancelling the navigation goal");
+    if (helped_) {
+      // He called for help and stands still. He goes on later, when he is free and released.
+      RCLCPP_INFO(this->get_logger(), "Somebody helps with the joystick: the goal stays");
+    } else {
+      TakeOver();
     }
-    blocked_ = true;
-    last_nav_moving_ = steady_clock_.now();
-    CancelNavigation();
   }
   held_ = held;
 }
@@ -136,11 +147,31 @@ void CmdVelArbiter::JoyCommandCallBack(
   }
 }
 
+void CmdVelArbiter::FreeCommandCallBack(
+  const geometry_msgs::msg::TwistStamped::ConstSharedPtr & cmd_msg)
+{
+  last_free_ = steady_clock_.now();
+  geometry_msgs::msg::TwistStamped slow = *cmd_msg;
+  slow.twist.linear.x = std::clamp(slow.twist.linear.x, -kFreeSpeed, kFreeSpeed);
+  slow.twist.angular.z = std::clamp(slow.twist.angular.z, -kFreeTurn, kFreeTurn);
+  Drive(slow);
+}
+
 void CmdVelArbiter::NavCommandCallBack(
   const geometry_msgs::msg::TwistStamped::ConstSharedPtr & cmd_msg)
 {
+  if (!Recent(last_free_, kFreeTimeout)) {
+    Drive(*cmd_msg);
+  }
+}
+
+void CmdVelArbiter::Drive(const geometry_msgs::msg::TwistStamped & cmd_msg)
+{
   last_nav_ = steady_clock_.now();
-  if (IsMoving(*cmd_msg)) {
+  if (IsMoving(cmd_msg)) {
+    if (held_ && !blocked_) {   // taken while he went on after the help
+      TakeOver();
+    }
     if (blocked_ && !Recent(last_nav_moving_, config_.release_time)) {
       // Quiet long enough since the takeover: this is a new goal.
       blocked_ = held_;
@@ -154,7 +185,7 @@ void CmdVelArbiter::NavCommandCallBack(
   // What is missing for driving: the joystick (the only way to stop him) or a sensor.
   std::string missing;
   if (NavAllowed()) {
-    missing = Send(*cmd_msg);
+    missing = Send(cmd_msg);
   } else if (!Recent(last_joy_, config_.joy_timeout)) {
     // Nothing is forwarded, so the controller's own timeout stops the robot.
     missing = "no joystick messages, so there would be no way to stop it";
@@ -168,7 +199,7 @@ void CmdVelArbiter::NavCommandCallBack(
 
   // A goal that waits for something missing is cancelled: when it comes back he must not drive off
   // without warning. He waits for a new goal. A short gap only stops him.
-  if (!IsMoving(*cmd_msg) || missing.empty()) {
+  if (!IsMoving(cmd_msg) || missing.empty()) {
     missing_since_.reset();
     return;
   }
@@ -208,6 +239,16 @@ std::string CmdVelArbiter::Send(const geometry_msgs::msg::TwistStamped & cmd_msg
   stop_msg.header = cmd_msg.header;
   cmd_vel_pub_->publish(stop_msg);
   return "no data from " + missing;
+}
+
+void CmdVelArbiter::TakeOver()
+{
+  if (Recent(last_nav_, config_.nav_timeout)) {
+    RCLCPP_INFO(this->get_logger(), "Joystick takeover: cancelling the navigation goal");
+  }
+  blocked_ = true;
+  last_nav_moving_ = steady_clock_.now();
+  CancelNavigation();
 }
 
 void CmdVelArbiter::CancelNavigation()

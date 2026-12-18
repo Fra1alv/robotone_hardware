@@ -46,9 +46,12 @@ protected:
     joy_ = node_->create_publisher<sensor_msgs::msg::Joy>("joy", 10);
     joy_cmd_ = node_->create_publisher<TwistStamped>("cmd_vel_joy", 10);
     nav_cmd_ = node_->create_publisher<TwistStamped>("cmd_vel_nav", 10);
+    free_cmd_ = node_->create_publisher<TwistStamped>("cmd_vel_free", 10);
     scan_ = node_->create_publisher<sensor_msgs::msg::LaserScan>("/scan", rclcpp::SensorDataQoS());
     localized_ = node_->create_publisher<std_msgs::msg::Bool>(
       "/localized", rclcpp::QoS(1).transient_local());
+    help_ = node_->create_publisher<std_msgs::msg::String>(
+      "/help", rclcpp::QoS(1).transient_local());
     out_ = node_->create_subscription<TwistStamped>(
       "cmd_vel_out", 10, [this](const TwistStamped::ConstSharedPtr & msg) {
         speed_ = msg->twist.linear.x;
@@ -63,7 +66,8 @@ protected:
     const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(10);
     while (std::chrono::steady_clock::now() < end && (
         joy_->get_subscription_count() == 0 || joy_cmd_->get_subscription_count() == 0 ||
-        nav_cmd_->get_subscription_count() == 0 || scan_->get_subscription_count() == 0 ||
+        nav_cmd_->get_subscription_count() == 0 || free_cmd_->get_subscription_count() == 0 ||
+        scan_->get_subscription_count() == 0 || help_->get_subscription_count() == 0 ||
         localized_->get_subscription_count() == 0 || out_->get_publisher_count() == 0))
     {
       executor_.spin_some(std::chrono::milliseconds(10));
@@ -83,7 +87,8 @@ protected:
         joy_->publish(joy);
         joy_cmd_->publish(command(button ? 0.2 : 0.0));
       }
-      if (navigating) {nav_cmd_->publish(command(0.1));}
+      if (navigating) {nav_cmd_->publish(command(nav_speed));}
+      if (freeing != 0.0) {free_cmd_->publish(command(freeing));}
       const auto next = std::chrono::steady_clock::now() + std::chrono::milliseconds(50);
       while (std::chrono::steady_clock::now() < next) {
         executor_.spin_some(std::chrono::milliseconds(5));
@@ -108,6 +113,13 @@ protected:
     localized_->publish(msg);
   }
 
+  void set_help(const char * news)
+  {
+    std_msgs::msg::String msg;
+    msg.data = news;
+    help_->publish(msg);
+  }
+
   static TwistStamped command(double speed)
   {
     TwistStamped msg;
@@ -116,6 +128,7 @@ protected:
   }
 
   bool scanning{true}, joystick{true}, button{false}, navigating{false};
+  double nav_speed{0.1}, freeing{0.0};
   int cancelled_{0};
 
 private:
@@ -125,9 +138,10 @@ private:
   rclcpp::Node::SharedPtr node_;
   rclcpp::executors::SingleThreadedExecutor executor_;
   rclcpp::Publisher<sensor_msgs::msg::Joy>::SharedPtr joy_;
-  rclcpp::Publisher<TwistStamped>::SharedPtr joy_cmd_, nav_cmd_;
+  rclcpp::Publisher<TwistStamped>::SharedPtr joy_cmd_, nav_cmd_, free_cmd_;
   rclcpp::Publisher<sensor_msgs::msg::LaserScan>::SharedPtr scan_;
   rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr localized_;
+  rclcpp::Publisher<std_msgs::msg::String>::SharedPtr help_;
   rclcpp::Subscription<TwistStamped>::SharedPtr out_;
   rclcpp::Service<CancelGoal>::SharedPtr cancel_;
 };
@@ -165,6 +179,73 @@ TEST_F(CmdVelArbiterTest, NavigationDrivesOnlyWithAJoystick)
   EXPECT_DOUBLE_EQ(speed_after(0.8), 0.1);
   joystick = false;
   EXPECT_DOUBLE_EQ(speed_after(1.0), -1.0);   // nothing is sent: the controller stops by itself
+}
+
+TEST_F(CmdVelArbiterTest, FreeingMoveDrivesWhileTheCollisionMonitorStopsEverything)
+{
+  navigating = true;
+  nav_speed = 0.0;
+  EXPECT_DOUBLE_EQ(speed_after(0.8), 0.0);
+  freeing = -0.07;
+  EXPECT_DOUBLE_EQ(speed_after(0.8), -0.07);
+  freeing = 0.5;                              // never faster than this
+  EXPECT_DOUBLE_EQ(speed_after(0.4), 0.1);
+  freeing = 0.0;                              // silent: the navigation is back
+  EXPECT_DOUBLE_EQ(speed_after(0.8), 0.0);
+}
+
+TEST_F(CmdVelArbiterTest, HelpWithTheJoystickKeepsTheGoal)
+{
+  set_help("waiting");
+  run(0.2);
+  button = true;
+  EXPECT_DOUBLE_EQ(speed_after(0.8), 0.2);
+  EXPECT_EQ(cancelled_, 0);
+  button = false;
+  run(0.3);
+  set_help("");
+  navigating = true;
+  EXPECT_DOUBLE_EQ(speed_after(0.8), 0.1);    // he goes on
+  button = true;                              // now it is a takeover again
+  EXPECT_DOUBLE_EQ(speed_after(0.4), 0.2);
+  EXPECT_GE(cancelled_, 1);
+}
+
+TEST_F(CmdVelArbiterTest, TakenWhileHeGoesOnAfterTheHelp)
+{
+  set_help("going on");
+  run(0.2);
+  button = true;
+  run(0.3);
+  EXPECT_EQ(cancelled_, 0);
+  set_help("");
+  navigating = true;                          // too late to wait again
+  EXPECT_DOUBLE_EQ(speed_after(0.4), 0.2);
+  EXPECT_GE(cancelled_, 1);
+  button = false;
+  EXPECT_LE(speed_after(0.6), 0.0);           // the old goal still drives: blocked
+}
+
+TEST_F(CmdVelArbiterTest, FreeingMoveObeysTheSameRulesAsTheNavigation)
+{
+  freeing = 0.07;
+  EXPECT_DOUBLE_EQ(speed_after(0.8), 0.07);
+  joystick = false;
+  EXPECT_DOUBLE_EQ(speed_after(1.0), -1.0);
+  joystick = true;
+  scanning = false;
+  EXPECT_DOUBLE_EQ(speed_after(1.5), 0.0);
+  scanning = true;
+  EXPECT_DOUBLE_EQ(speed_after(0.9), 0.07);
+  set_localized(false);
+  EXPECT_LE(speed_after(0.6), 0.0);
+  set_localized(true);
+  cancelled_ = 0;
+  button = true;                              // the gamepad takes over
+  EXPECT_DOUBLE_EQ(speed_after(0.6), 0.2);
+  EXPECT_GT(cancelled_, 0);
+  button = false;                             // and he does not go on by himself
+  EXPECT_LE(speed_after(0.8), 0.0);
 }
 
 TEST_F(CmdVelArbiterTest, NavigationWaitsUntilHeKnowsHisPlace)
