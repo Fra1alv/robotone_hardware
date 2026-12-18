@@ -134,6 +134,9 @@ by the boot service; it also starts with the local teleop). Only one may run in 
   until every sensor in `required_sensors` has sent 5 messages in a row, and it stops if one is
   silent for 1 s. Holding X starts the LiDAR; the robot moves about 4 s later.
   If the robot must not drive without the IMU, add `'/imu/data_raw sensor_msgs/msg/Imu'` to that list.
+- **A goal that waits for the joystick or a sensor is cancelled** after `cancel_after` (2 s): when
+  it comes back, he does not drive off without warning but waits for a new goal. A shorter gap only
+  stops him.
 
 ## Velocity mode tuning
 `velocity` mode uses the RoboClaw's own speed PID. Tune it in Motion Studio and **Write Settings**,

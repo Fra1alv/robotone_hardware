@@ -192,6 +192,47 @@ TEST_F(CmdVelArbiterTest, TakeoverCancelsTheGoalAndBlocksUntilNavigationStopped)
   EXPECT_DOUBLE_EQ(speed_after(0.5), 0.1);
 }
 
+TEST_F(CmdVelArbiterTest, AGoalWaitingForTheJoystickIsCancelled)
+{
+  navigating = true;
+  EXPECT_DOUBLE_EQ(speed_after(0.8), 0.1);
+  joystick = false;
+  run(2.8);
+  EXPECT_GE(cancelled_, 1);
+  joystick = true;                            // back, but the old goal must not drive off
+  EXPECT_DOUBLE_EQ(speed_after(1.0), 0.0);
+  navigating = false;
+  run(1.2);
+  navigating = true;                          // a new goal
+  EXPECT_DOUBLE_EQ(speed_after(0.5), 0.1);
+}
+
+TEST_F(CmdVelArbiterTest, AGoalWaitingForTheLidarIsCancelled)
+{
+  navigating = true;
+  EXPECT_DOUBLE_EQ(speed_after(0.8), 0.1);
+  scanning = false;
+  run(3.5);
+  EXPECT_GE(cancelled_, 1);
+  scanning = true;
+  EXPECT_DOUBLE_EQ(speed_after(1.0), 0.0);
+  navigating = false;
+  run(1.2);
+  navigating = true;
+  EXPECT_DOUBLE_EQ(speed_after(0.5), 0.1);
+}
+
+TEST_F(CmdVelArbiterTest, AShortGapOnlyStopsHim)
+{
+  navigating = true;
+  EXPECT_DOUBLE_EQ(speed_after(0.8), 0.1);
+  joystick = false;
+  run(1.2);
+  joystick = true;
+  EXPECT_DOUBLE_EQ(speed_after(0.5), 0.1);
+  EXPECT_EQ(cancelled_, 0);
+}
+
 int main(int argc, char ** argv)
 {
   // Away from a real robot on the same network.

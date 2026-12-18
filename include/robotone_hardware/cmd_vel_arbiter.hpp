@@ -79,6 +79,7 @@ private:
     double release_time;           ///< Seconds of rest after a takeover before it may drive again.
     double sensor_timeout;         ///< A sensor is lost after this many seconds without a message.
     int64_t sensor_confirm_count;  ///< Messages without a gap before a sensor counts as working.
+    double cancel_after;           ///< Seconds a goal may wait for the joystick or a sensor.
   };
 
   /// A sensor that must keep sending before the robot may move.
@@ -106,8 +107,9 @@ private:
   /// Passes a navigation command on, if the navigation may drive.
   void NavCommandCallBack(const geometry_msgs::msg::TwistStamped::ConstSharedPtr & cmd_msg);
 
-  /// Publishes a command, or a stop if a required sensor is not confirmed.
-  void Send(const geometry_msgs::msg::TwistStamped & cmd_msg);
+  /// Publishes a command, or a stop if a required sensor is not confirmed. Returns the missing
+  /// sensors, or "" if the command was sent.
+  std::string Send(const geometry_msgs::msg::TwistStamped & cmd_msg);
 
   /// Cancels every goal of the navigation.
   void CancelNavigation();
@@ -134,6 +136,8 @@ private:
   std::optional<rclcpp::Time> last_nav_;
   std::optional<rclcpp::Time> last_nav_moving_;
   std::optional<rclcpp::Time> last_cancel_;
+  /// Since when the navigation wants to move but the joystick or a sensor is missing.
+  std::optional<rclcpp::Time> missing_since_;
 
   std::vector<Sensor> sensors_;
   rclcpp::Publisher<geometry_msgs::msg::TwistStamped>::SharedPtr cmd_vel_pub_;

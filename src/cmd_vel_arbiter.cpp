@@ -17,7 +17,7 @@
  * along with RobotOne. If not, see <http://www.gnu.org/licenses/>.
  *
  * @file cmd_vel_arbiter.cpp
- * @version 0.1.0
+ * @version 0.2.0
  * @date 2026-12-17
  * @brief Implementation of the CmdVelArbiter ROS 2 node, which decides if the joystick or the
  * navigation drives the robot.
@@ -53,6 +53,7 @@ CmdVelArbiter::CmdVelArbiter(const std::string & name, const rclcpp::NodeOptions
   config_.release_time = this->declare_parameter<double>("release_time", 1.0);
   config_.sensor_timeout = this->declare_parameter<double>("sensor_timeout", 1.0);
   config_.sensor_confirm_count = this->declare_parameter<int64_t>("sensor_confirm_count", 5);
+  config_.cancel_after = this->declare_parameter<double>("cancel_after", 2.0);
 
   // Setup the publisher first: the subscriptions use it
   cmd_vel_pub_ = this->create_publisher<geometry_msgs::msg::TwistStamped>("cmd_vel_out", 10);
@@ -150,21 +151,41 @@ void CmdVelArbiter::NavCommandCallBack(
     }
   }
 
+  // What is missing for driving: the joystick (the only way to stop him) or a sensor.
+  std::string missing;
   if (NavAllowed()) {
-    Send(*cmd_msg);
+    missing = Send(*cmd_msg);
   } else if (!Recent(last_joy_, config_.joy_timeout)) {
     // Nothing is forwarded, so the controller's own timeout stops the robot.
+    missing = "no joystick messages, so there would be no way to stop it";
     RCLCPP_WARN_THROTTLE(
-      this->get_logger(), steady_clock_, kLogPeriod,
-      "Navigation blocked: no joystick messages, so there would be no way to stop it");
+      this->get_logger(), steady_clock_, kLogPeriod, "Navigation blocked: %s", missing.c_str());
   } else if (!localized_) {
     RCLCPP_WARN_THROTTLE(
       this->get_logger(), steady_clock_, kLogPeriod,
       "Navigation blocked: the robot does not know where he is");
   }
+
+  // A goal that waits for something missing is cancelled: when it comes back he must not drive off
+  // without warning. He waits for a new goal. A short gap only stops him.
+  if (!IsMoving(*cmd_msg) || missing.empty()) {
+    missing_since_.reset();
+    return;
+  }
+  if (!missing_since_) {
+    missing_since_ = steady_clock_.now();
+  } else if (!Recent(missing_since_, config_.cancel_after)) {
+    RCLCPP_WARN(
+      this->get_logger(), "Navigation goal cancelled, %s. He waits for a new goal.",
+      missing.c_str());
+    missing_since_.reset();
+    blocked_ = true;            // until the navigation has stopped, as after a takeover
+    last_nav_moving_ = steady_clock_.now();
+    CancelNavigation();
+  }
 }
 
-void CmdVelArbiter::Send(const geometry_msgs::msg::TwistStamped & cmd_msg)
+std::string CmdVelArbiter::Send(const geometry_msgs::msg::TwistStamped & cmd_msg)
 {
   std::string missing;
   if (IsMoving(cmd_msg)) {
@@ -178,7 +199,7 @@ void CmdVelArbiter::Send(const geometry_msgs::msg::TwistStamped & cmd_msg)
   }
   if (missing.empty()) {
     cmd_vel_pub_->publish(cmd_msg);
-    return;
+    return "";
   }
 
   RCLCPP_WARN_THROTTLE(
@@ -186,6 +207,7 @@ void CmdVelArbiter::Send(const geometry_msgs::msg::TwistStamped & cmd_msg)
   geometry_msgs::msg::TwistStamped stop_msg;
   stop_msg.header = cmd_msg.header;
   cmd_vel_pub_->publish(stop_msg);
+  return "no data from " + missing;
 }
 
 void CmdVelArbiter::CancelNavigation()
