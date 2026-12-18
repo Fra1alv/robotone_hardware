@@ -22,6 +22,17 @@ ekf_filter_node:
                    false, false, false]
     odom0_queue_size: 10
 
+    # Forward speed from a helper on the Jetson: LiDAR scan matching (robotone_scan_match) or camera
+    # (robotone_visual_slam). Only while its switch is on (robot_setup/jetson/slam_switch.sh); otherwise
+    # nobody sends /vo/odom, and the filter works with wheels and IMU as if this were not here.
+    odom1: /vo/odom
+    odom1_config: [false, false, false,
+                   false, false, false,
+                   true,  false, false,
+                   false, false, false,
+                   false, false, false]
+    odom1_queue_size: 5
+
     # Turning only
     imu0: /imu/data_raw
     imu0_config: [false, false, false,
