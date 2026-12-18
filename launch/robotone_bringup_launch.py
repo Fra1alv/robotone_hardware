@@ -1,4 +1,7 @@
-"""Bring up the real RobotOne: URDF, ros2_control with the RoboClaw, controllers, LiDAR, teleop."""
+"""Bring up the real RobotOne: URDF, ros2_control with the RoboClaw, controllers, LiDAR, teleop.
+
+Runs on the robot, started by systemd/robotone_start.sh (service robotone).
+"""
 
 from launch import LaunchDescription
 from launch.actions import (
@@ -7,7 +10,7 @@ from launch.conditions import IfCondition
 from launch.event_handlers import OnProcessExit
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import (
-    Command, LaunchConfiguration, PathJoinSubstitution, PythonExpression)
+    Command, IfElseSubstitution, LaunchConfiguration, PathJoinSubstitution)
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackagePrefix, FindPackageShare
@@ -57,9 +60,8 @@ def generate_launch_description():
 
     # Only one of them may publish odom -> base_link: the controller, or the filter with the IMU.
     odom_tf_path = PathJoinSubstitution([
-        FindPackageShare('robotone_hardware'), 'config', PythonExpression([
-            "'with_imu.yaml' if '", LaunchConfiguration('imu'),
-            "'.lower() == 'true' else 'without_imu.yaml'"])])
+        FindPackageShare('robotone_hardware'), 'config',
+        IfElseSubstitution(LaunchConfiguration('imu'), 'with_imu.yaml', 'without_imu.yaml')])
 
     ld = LaunchDescription([
         DeclareLaunchArgument('urdf', default_value=urdf_path, description='URDF path'),
