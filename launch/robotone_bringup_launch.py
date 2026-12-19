@@ -3,9 +3,12 @@
 Runs on the robot, started by systemd/robotone_start.sh (service robotone).
 """
 
+import os
+
 from launch import LaunchDescription
 from launch.actions import (
-    DeclareLaunchArgument, IncludeLaunchDescription, LogInfo, RegisterEventHandler, Shutdown)
+    DeclareLaunchArgument, IncludeLaunchDescription, LogInfo, OpaqueFunction, RegisterEventHandler,
+    Shutdown)
 from launch.conditions import IfCondition
 from launch.event_handlers import OnProcessExit
 from launch.launch_description_sources import PythonLaunchDescriptionSource
@@ -26,6 +29,18 @@ def unless_failed(*next_actions):
         return [LogInfo(msg='A controller did not start: stopping, so that the service starts again'),
                 Shutdown(reason='a controller did not start')]
     return on_exit
+
+
+def report_ready(step):
+    """Tell the start scripts that a step is done (start_order.sh in robotone_hardware)."""
+    def write(context):
+        folder = os.environ.get('ROBOTONE_START_DIR', '/dev/shm/robotone_start')
+        try:
+            os.makedirs(folder, exist_ok=True)
+            open(os.path.join(folder, step), 'w').close()
+        except OSError as error:
+            return [LogInfo(msg=f'Start order: could not report "{step}": {error}')]
+    return OpaqueFunction(function=write)
 
 
 def generate_launch_description():
@@ -137,7 +152,7 @@ def generate_launch_description():
     check_diff_drive = RegisterEventHandler(
         event_handler=OnProcessExit(
             target_action=diff_drive_controller,
-            on_exit=unless_failed(),
+            on_exit=unless_failed(report_ready('motors')),
         )
     )
 

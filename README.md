@@ -41,6 +41,10 @@ single services can leave the controllers without their driver.
 If a controller does not start within 30 s, the launch stops and the service starts everything again:
 without controllers the robot would look ready, but its motors would do nothing.
 
+The services do not start all at once, because that floods the Khadas: motors and LiDAR, then map and place,
+navigation, eyes, voice. Each one waits until the step before is ready, but only up to a fixed time after
+power-on, so the rest also starts when a step fails (`systemd/start_order.sh`).
+
 Also install `systemd/robotone-logind.conf` (steps in the file). Without it, closing an SSH session on
 the robot deletes the shared memory the running nodes use to talk to each other.
 
