@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # The services start one after the other, so that the robot's computer is not flooded after power-on:
-#   motors and LiDAR -> map and place -> navigation -> eyes -> voice
+#   eyes (at once, they show "Getting ready...") | motors and LiDAR -> map and place -> navigation -> voice
 # Read by the start scripts (source). Every step reports with a small file when it is ready. The files are
 # in memory, so they are gone after a restart of the computer.
 #
