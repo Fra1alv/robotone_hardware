@@ -82,12 +82,15 @@ git clone https://github.com/YDLIDAR/YDLidar-SDK.git && cd YDLidar-SDK && mkdir 
 cmake .. -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=$HOME/ydlidar_sdk -DCMAKE_POSITION_INDEPENDENT_CODE=ON
 make -j4 install
 cd ~/robotone_ws/src && git clone -b humble https://github.com/YDLIDAR/ydlidar_ros2_driver.git
-git -C ydlidar_ros2_driver apply ../robotone_hardware/patches/ydlidar_ros2_driver-invalid-range-inf.patch
+git -C ydlidar_ros2_driver apply ../robotone_hardware/patches/ydlidar_ros2_driver-*.patch
 cd ~/robotone_ws && colcon build --symlink-install --packages-select ydlidar_ros2_driver \
   --cmake-args -DCMAKE_PREFIX_PATH=$HOME/ydlidar_sdk -DCMAKE_EXE_LINKER_FLAGS=-L$HOME/ydlidar_sdk/lib
 ```
-The patch is required for SLAM: without it, beams with no reading are published as 0 m and
-slam_toolbox draws doubled walls.
+The patches:
+- `invalid-range-inf`, required for SLAM: without it, beams with no reading are published as 0 m and
+  slam_toolbox draws doubled walls.
+- `quiet-when-off`: without it the driver writes "Failed to get scan data" about 18 times a second
+  while `idle_manager` has switched the LiDAR off. Errors while it should run are still reported.
 
 The mounting position and rotation are in `robotone_description/config/description_config.yaml`
 under `robotone.lidar`. The X4's 0 deg points to the robot's right as mounted, hence `offset_yaw: -1.5708`.

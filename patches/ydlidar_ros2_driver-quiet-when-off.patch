@@ -1,0 +1,42 @@
+diff --git a/src/ydlidar_ros2_driver_node.cpp b/src/ydlidar_ros2_driver_node.cpp
+index 5d1f3c3..dd44fc2 100755
+--- a/src/ydlidar_ros2_driver_node.cpp
++++ b/src/ydlidar_ros2_driver_node.cpp
+@@ -192,21 +192,26 @@ int main(int argc, char *argv[]) {
+   auto laser_pub = node->create_publisher<sensor_msgs::msg::LaserScan>("scan", rclcpp::SensorDataQoS());
+   auto pc_pub = node->create_publisher<sensor_msgs::msg::PointCloud>("point_cloud", rclcpp::SensorDataQoS());
+   
++  // After stop_scan no scans are expected: that is no error, so it is not reported.
++  bool scans_wanted = true;
++
+   auto stop_scan_service =
+-    [&laser](const std::shared_ptr<rmw_request_id_t> request_header,
++    [&laser, &scans_wanted](const std::shared_ptr<rmw_request_id_t> request_header,
+   const std::shared_ptr<std_srvs::srv::Empty::Request> req,
+   std::shared_ptr<std_srvs::srv::Empty::Response> response) -> bool
+   {
++    scans_wanted = false;
+     return laser.turnOff();
+   };
+ 
+   auto stop_service = node->create_service<std_srvs::srv::Empty>("stop_scan",stop_scan_service);
+ 
+   auto start_scan_service =
+-    [&laser](const std::shared_ptr<rmw_request_id_t> request_header,
++    [&laser, &scans_wanted](const std::shared_ptr<rmw_request_id_t> request_header,
+   const std::shared_ptr<std_srvs::srv::Empty::Request> req,
+   std::shared_ptr<std_srvs::srv::Empty::Response> response) -> bool
+   {
++    scans_wanted = true;
+     return laser.turnOn();
+   };
+ 
+@@ -279,7 +284,7 @@ int main(int argc, char *argv[]) {
+       laser_pub->publish(*scan_msg);
+       pc_pub->publish(*pc_msg);
+ 
+-    } else {
++    } else if (scans_wanted) {
+       RCLCPP_ERROR(node->get_logger(), "[YDLIDAR] Failed to get scan data");
+     }
+     if (!rclcpp::ok()) {
