@@ -5,11 +5,9 @@ robotone_teleop_node:
     topic_name: /cmd_vel_joy
     subscription_name: /robotone_joystick
     debug: false
-    has_enable_button: True
     enable_button: 2
     enable_high_speed_button: 0
     publish_stamped_twist: True
-    frame_name: "robotone_teleop_node"
     linear_axis: # Left thumb stick vertical
       x: 1
     # m/s and rad/s at full stick. diff_drive_controller caps the robot at 0.35 m/s, so a larger
