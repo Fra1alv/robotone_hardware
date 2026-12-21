@@ -1,6 +1,8 @@
 """Bring up the real RobotOne: URDF, ros2_control with the RoboClaw, controllers, LiDAR, teleop.
 
 Runs on the robot, started by systemd/robotone_start.sh (service robotone).
+sim:=true runs the same programs on the PC around Gazebo (robotone_gazebo robotone_sim_launch.py): Gazebo is then the
+RoboClaw, the IMU chip and the LiDAR, everything else is unchanged.
 """
 
 import os
@@ -9,7 +11,7 @@ from launch import LaunchDescription
 from launch.actions import (
     DeclareLaunchArgument, IncludeLaunchDescription, LogInfo, OpaqueFunction, RegisterEventHandler,
     Shutdown)
-from launch.conditions import IfCondition
+from launch.conditions import IfCondition, UnlessCondition
 from launch.event_handlers import OnProcessExit
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import (
@@ -102,18 +104,35 @@ def generate_launch_description():
                               description='YDLIDAR driver parameters'),
         DeclareLaunchArgument('log_level', default_value='info',
                               description='Logging level (info or debug)'),
+        DeclareLaunchArgument('sim', default_value='false',
+                              description='Gazebo instead of the motors, IMU chip and LiDAR: the controller '
+                                          'manager then runs inside Gazebo'),
+        DeclareLaunchArgument('use_sim_time', default_value=LaunchConfiguration('sim'),
+                              description='Use the clock of the simulation'),
+        DeclareLaunchArgument('idle_manager', default_value=LaunchConfiguration('lidar'),
+                              description='Run the idle manager (normally with the LiDAR)'),
+        DeclareLaunchArgument('imu_driver', default_value=LaunchConfiguration('imu'),
+                              description='Run the IMU chip driver (with imu:=true, unless Gazebo is the IMU)'),
+        DeclareLaunchArgument('sim_controllers_extra', default_value=odom_tf_path,
+                              description='Gazebo only: settings that replace some of the controllers file'),
+        DeclareLaunchArgument('controller_timeout', default_value='30',
+                              description='Seconds the spawners wait for the controller manager'),
     ])
+    sim_time = {'use_sim_time': ParameterValue(LaunchConfiguration('use_sim_time'), value_type=bool)}
 
-    # use_gazebo:=false swaps the Gazebo plugin for robotone_hardware/RobotoneSystem.
-    robot_description = ParameterValue(
-        Command(['xacro ', LaunchConfiguration('urdf'), ' use_gazebo:=false']), value_type=str)
+    # use_gazebo:=false swaps the Gazebo plugin for robotone_hardware/RobotoneSystem. In Gazebo the plugin gets the
+    # same controller files as the real controller manager below.
+    robot_description = ParameterValue(Command([
+        'xacro ', LaunchConfiguration('urdf'), ' use_gazebo:=', LaunchConfiguration('sim'),
+        ' sim_controllers:=', LaunchConfiguration('controllers'),
+        ' sim_controllers_extra:=', LaunchConfiguration('sim_controllers_extra')]), value_type=str)
 
     robot_state_node = Node(
         package='robot_state_publisher',
         executable='robot_state_publisher',
         name='robot_state_publisher',
         output='screen',
-        parameters=[{'robot_description': robot_description}],
+        parameters=[{'robot_description': robot_description}, sim_time],
     )
 
     # The controller manager reads the URDF from the /robot_description topic.
@@ -124,22 +143,25 @@ def generate_launch_description():
         parameters=[LaunchConfiguration('controllers'), odom_tf_path],
         remappings=[('~/robot_description', '/robot_description')],
         arguments=['--ros-args', '--log-level', LaunchConfiguration('log_level')],
+        condition=UnlessCondition(LaunchConfiguration('sim')),
     )
 
     joint_state_broadcaster = Node(
         package='controller_manager',
         executable='spawner',
         arguments=['joint_state_broadcaster', '--controller-manager', '/controller_manager',
-                   '--controller-manager-timeout', '30'],
+                   '--controller-manager-timeout', LaunchConfiguration('controller_timeout')],
         output='screen',
+        parameters=[sim_time],
     )
 
     diff_drive_controller = Node(
         package='controller_manager',
         executable='spawner',
         arguments=['diff_drive_controller', '--controller-manager', '/controller_manager',
-                   '--controller-manager-timeout', '30'],
+                   '--controller-manager-timeout', LaunchConfiguration('controller_timeout')],
         output='screen',
+        parameters=[sim_time],
     )
 
     # Start the drive controller only after the joint state broadcaster is up.
@@ -180,6 +202,7 @@ def generate_launch_description():
             ('cmd_vel_free', '/cmd_vel_free'),
             ('cmd_vel_out', '/diff_drive_controller/cmd_vel'),
         ],
+        parameters=[sim_time],
         respawn=True,
         respawn_delay=1.0,
         condition=IfCondition(LaunchConfiguration('arbiter')),
@@ -193,10 +216,10 @@ def generate_launch_description():
         output='screen',
         parameters=[{
             name: ParameterValue(LaunchConfiguration(name), value_type=float)
-            for name in ('idle_after', 'sleep_after')}],
+            for name in ('idle_after', 'sleep_after')}, sim_time],
         respawn=True,
         respawn_delay=5.0,
-        condition=IfCondition(LaunchConfiguration('lidar')),
+        condition=IfCondition(LaunchConfiguration('idle_manager')),
     )
 
     # Publishes /scan in the lidar_link frame, like the simulated LiDAR.
@@ -220,7 +243,7 @@ def generate_launch_description():
         output='screen',
         respawn=True,
         respawn_delay=2.0,
-        condition=IfCondition(LaunchConfiguration('imu')),
+        condition=IfCondition(LaunchConfiguration('imu_driver')),
     )
 
     # Distance from the wheels, turning from the IMU. Without IMU data it goes on with the wheels.
@@ -229,7 +252,7 @@ def generate_launch_description():
         executable='ekf_node',
         name='ekf_filter_node',
         output='screen',
-        parameters=[ekf_config_path],
+        parameters=[ekf_config_path, sim_time],
         respawn=True,
         respawn_delay=1.0,
         condition=IfCondition(LaunchConfiguration('imu')),
