@@ -95,7 +95,8 @@ TEST(WheelGuard, SameDistanceAtEverySpeed)
 
 TEST(WheelGuard, DeadEncoderIsFoundSoon)
 {
-  // 0.15 m/s. The expected position passes the limit after 0.2 s plus the response of the slowest motor.
+  // 0.15 m/s. The expected position passes the limit after 0.2 s plus the response of the slowest
+  // motor.
   WheelGuard guard;
   double t = 0.0;
   do {
@@ -148,7 +149,8 @@ TEST(WheelGuard, StartingAndStoppingIsNoFault)
         WheelGuard guard;
         double command = 0.0, previous = 0.0, speed = 0.0, peak = 0.0;
         for (int i = 0; i < 400; ++i) {
-          const double target = i < 100 ? 6.6 : i < 200 ? -6.6 : i < 300 ? 0.0 : i < 320 ? 6.6 : 0.0;
+          const double target =
+            i < 100 ? 6.6 : i < 200 ? -6.6 : i < 300 ? 0.0 : i < 320 ? 6.6 : 0.0;
           previous = command;
           command += std::clamp(target - command, -ramp * kDt, ramp * kDt);
           guard.commanded(command, kDt);

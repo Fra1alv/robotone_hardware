@@ -178,7 +178,7 @@ bool RobotoneSystem::parse_config()
   try {
     config_.serial_port = get_param(p, "serial_port", "");
     config_.baud_rate = std::stoi(get_param(p, "baud_rate", "115200"));
-    const unsigned long address = std::stoul(get_param(p, "address", "0x80"), nullptr, 0);
+    const uint64_t address = std::stoull(get_param(p, "address", "0x80"), nullptr, 0);
     config_.timeout_ms = std::stoi(get_param(p, "timeout_ms", "20"));
     const std::string mode = get_param(p, "control_mode", "duty");
     config_.encoder_counts_per_rev = std::stod(get_param(p, "encoder_counts_per_rev", "0"));
@@ -201,7 +201,8 @@ bool RobotoneSystem::parse_config()
       return false;
     }
     if (address < 0x80 || address > 0x87) {
-      RCLCPP_FATAL(get_logger(), "'address' must be 0x80..0x87 (128..135), got %lu.", address);
+      RCLCPP_FATAL(get_logger(), "'address' must be 0x80..0x87 (128..135), got %s.",
+        std::to_string(address).c_str());
       return false;
     }
     config_.address = static_cast<uint8_t>(address);
@@ -379,6 +380,7 @@ CallbackReturn RobotoneSystem::on_activate(const rclcpp_lifecycle::State &)
     last_counts_ = {m1, m2};
     have_counts_ = true;
   }
+  since_counts_s_ = 0.0;
 
   // A fault stays: stopping and starting the controllers is not a repair.
   for (auto & guard : guards_) {
@@ -432,10 +434,13 @@ return_type RobotoneSystem::read(const rclcpp::Time & time, const rclcpp::Durati
     for (Side side : {kLeft, kRight}) {
       guards_[side].commanded(command_[side], dt);
     }
+    // The counts of the next good reading cover the cycles that failed, too.
+    since_counts_s_ += dt;
     int32_t m1 = 0;
     int32_t m2 = 0;
     if (!roboclaw_.read_encoders(m1, m2)) {
-      return record_comm_failure(read_errors_, "read encoders") ? return_type::ERROR : return_type::OK;
+      return record_comm_failure(read_errors_, "read encoders") ? return_type::ERROR
+                                                                : return_type::OK;
     }
     const std::array<int32_t, 2> counts{{m1, m2}};
     for (Side side : {kLeft, kRight}) {
@@ -448,8 +453,9 @@ return_type RobotoneSystem::read(const rclcpp::Time & time, const rclcpp::Durati
                                         : 0.0;
       position_[side] += angle;
       turned[side] = angle;
-      velocity_[side] = dt > 0.0 ? angle / dt : velocity_[side];
+      velocity_[side] = since_counts_s_ > 0.0 ? angle / since_counts_s_ : velocity_[side];
     }
+    since_counts_s_ = 0.0;
     last_counts_ = counts;
     have_counts_ = true;
   } else {

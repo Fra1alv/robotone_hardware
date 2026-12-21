@@ -119,6 +119,28 @@ void LidarMotor::Send(uint8_t command)
   ioctl(file_, TCSBRK, 1);      // wait until it is sent
 }
 
+std::string PortFromSettings(std::istream & settings)
+{
+  const std::string key = "port:";
+  const char * const blank = " \t\r\"'";
+  std::string line;
+  while (std::getline(settings, line)) {
+    const size_t start = line.find_first_not_of(" \t");
+    if (start == std::string::npos || line.compare(start, key.size(), key) != 0) {
+      continue;
+    }
+    // The value, without a comment, blanks and quotes.
+    std::string value = line.substr(start + key.size());
+    value = value.substr(0, value.find(" #"));
+    const size_t first = value.find_first_not_of(blank);
+    if (first == std::string::npos) {
+      return "";
+    }
+    return value.substr(first, value.find_last_not_of(blank) - first + 1);
+  }
+  return "";
+}
+
 int LidarMotor::SpinUp()
 {
   Send(kStopScan);

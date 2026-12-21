@@ -262,7 +262,8 @@ bool RoboclawSerial::read_encoders(int32_t & m1_counts, int32_t & m2_counts)
   return true;
 }
 
-bool RoboclawSerial::read_velocity_pid(int motor, double & p, double & i, double & d, uint32_t & qpps)
+bool RoboclawSerial::read_velocity_pid(
+  int motor, double & p, double & i, double & d, uint32_t & qpps)
 {
   if (motor != 1 && motor != 2) {
     return fail("motor must be 1 or 2");

@@ -23,6 +23,7 @@
  *
  */
 
+#include <exception>
 #include <memory>
 
 #include <rclcpp/rclcpp.hpp>
@@ -32,7 +33,16 @@
 int main(int argc, char * argv[])
 {
   rclcpp::init(argc, argv);
-  rclcpp::spin(std::make_shared<robotone::hardware::IdleManager>("idle_manager"));
+
+  // A wrong setting ends the node here with one clear line, not with a crash
+  try {
+    rclcpp::spin(std::make_shared<robotone::hardware::IdleManager>("idle_manager"));
+  } catch (const std::exception & e) {
+    RCLCPP_FATAL(rclcpp::get_logger("idle_manager"), "%s", e.what());
+    rclcpp::shutdown();
+    return 1;
+  }
+
   rclcpp::shutdown();
   return 0;
 }

@@ -32,6 +32,9 @@
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
+#include <stdexcept>
+#include <string>
 
 namespace robotone
 {
@@ -41,7 +44,8 @@ namespace
 {
 constexpr double kMoving = 1e-2;         ///< m/s and rad/s, anything slower is standing
 constexpr double kScanTimeout = 1.0;     ///< Seconds without a scan before they are missing
-constexpr double kStopAgain = 5.0;       ///< Seconds before a LiDAR that still scans is stopped again
+/// Seconds before a LiDAR that still scans is stopped again
+constexpr double kStopAgain = 5.0;
 constexpr double kDriverRestart = 15.0;  ///< Extra seconds for the driver to come back
 /// Enough scans for AMCL to publish the robot's position again.
 constexpr int64_t kScansForGoal = 12;
@@ -55,6 +59,7 @@ IdleManager::IdleManager(const std::string & name, const rclcpp::NodeOptions & o
   config_.start_timeout = this->declare_parameter<double>("start_timeout", 8.0);
   config_.idle_governor = this->declare_parameter<std::string>("idle_governor", "schedutil");
   config_.awake_governor = this->declare_parameter<std::string>("awake_governor", "performance");
+  CheckConfig();
   last_drive_ = last_contact_ = last_scan_ = last_command_ = Now();
 
   const auto latched = rclcpp::QoS(1).transient_local();
@@ -127,6 +132,29 @@ IdleManager::IdleManager(const std::string & name, const rclcpp::NodeOptions & o
     this->get_logger(),
     "LiDAR off after %.0f s without driving, asleep after %.0f s without driving, touch or talking",
     config_.idle_after, config_.sleep_after);
+}
+
+void IdleManager::CheckConfig() const
+{
+  const auto positive = [](const char * name, double value) {
+      if (!(value > 0.0)) {
+        throw std::invalid_argument(
+                std::string(name) + " must be more than 0, got " + std::to_string(value));
+      }
+    };
+  positive("idle_after", config_.idle_after);
+  positive("sleep_after", config_.sleep_after);
+  positive("start_timeout", config_.start_timeout);
+  // A governor becomes part of a command, so only a plain name is allowed. "" leaves it alone.
+  for (const auto & governor : {config_.idle_governor, config_.awake_governor}) {
+    if (!std::all_of(
+        governor.begin(), governor.end(),
+        [](unsigned char c) {return std::isalnum(c) || c == '_';}))
+    {
+      throw std::invalid_argument(
+              "idle_governor and awake_governor must be plain names, got '" + governor + "'");
+    }
+  }
 }
 
 void IdleManager::Tick()
@@ -255,25 +283,28 @@ void IdleManager::PublishState()
 
 void IdleManager::SetGovernor(const std::string & governor)
 {
+  if (governor.empty()) {
+    return;
+  }
   std::string files;
   std::error_code error;
   for (const auto & policy :
     std::filesystem::directory_iterator("/sys/devices/system/cpu/cpufreq", error))
   {
+    // Only the ones that differ: mostly none, and then no command has to run at all.
     const auto file = policy.path() / "scaling_governor";
-    if (std::filesystem::exists(file, error)) {
+    std::string current;
+    if (std::ifstream(file) >> current && current != governor) {
       files += " " + file.string();
     }
   }
-  if (governor.empty() || files.empty()) {
+  if (files.empty()) {
     return;
   }
-  // It becomes part of a command, so only a plain name is allowed.
-  const bool plain = std::all_of(
-    governor.begin(), governor.end(), [](unsigned char c) {return std::isalnum(c) || c == '_';});
+  // The name was checked at the start (CheckConfig): it becomes part of a command.
   const std::string command =
     "echo " + governor + " | timeout 3 sudo -n tee" + files + " > /dev/null 2>&1";
-  if (!plain || std::system(command.c_str()) != 0) {
+  if (std::system(command.c_str()) != 0) {
     RCLCPP_WARN(
       this->get_logger(), "Cannot set the processor governor to '%s'", governor.c_str());
   }

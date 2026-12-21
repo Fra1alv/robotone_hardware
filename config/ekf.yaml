@@ -1,5 +1,5 @@
-# Real robot: distance from the wheels, turning from the IMU. Publishes odom -> base_link and
-# /odometry/filtered. The simulation uses robotone_navigation/config/ekf.yaml.
+# Distance from the wheels, turning from the IMU. Publishes odom -> base_link and
+# /odometry/filtered. For the real robot, and for the simulation of it (tools/sim.sh).
 ekf_filter_node:
   ros__parameters:
     frequency: 30.0         # 50 is too much for the Khadas
@@ -22,8 +22,8 @@ ekf_filter_node:
                    false, false, false]
     odom0_queue_size: 10
 
-    # Forward speed from the helper on the Jetson: LiDAR scan matching (robotone_rtabmap). Only while its switch is on (operate/slam_switch.sh); otherwise
-    # nobody sends /vo/odom, and the filter works with wheels and IMU as if this were not here.
+    # Forward speed from the helper on the Jetson: LiDAR scan matching (robotone_rtabmap). Only while
+    # its switch is on (operate/slam_switch.sh); otherwise nobody sends /vo/odom, and the filter works with wheels and IMU as if this were not here.
     odom1: /vo/odom
     odom1_config: [false, false, false,
                    false, false, false,

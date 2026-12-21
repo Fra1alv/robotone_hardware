@@ -26,7 +26,10 @@
 #include <cstdlib>
 #include <functional>
 #include <memory>
+#include <stdexcept>
+#include <string>
 #include <thread>
+#include <vector>
 
 #include <sensor_msgs/msg/laser_scan.hpp>
 
@@ -312,6 +315,46 @@ TEST_F(CmdVelArbiterTest, AShortGapOnlyStopsHim)
   joystick = true;
   EXPECT_DOUBLE_EQ(speed_after(0.5), 0.1);
   EXPECT_EQ(cancelled_, 0);
+}
+
+/// True if the arbiter refuses to start with this one setting.
+bool Refuses(const std::string & name, const rclcpp::ParameterValue & value)
+{
+  try {
+    CmdVelArbiter("arbiter_with_a_wrong_setting", rclcpp::NodeOptions().parameter_overrides(
+        {rclcpp::Parameter(name, value)}));
+  } catch (const std::invalid_argument &) {
+    return true;
+  }
+  return false;
+}
+
+TEST(CmdVelArbiterSettings, AWrongSettingIsRefused)
+{
+  using Value = rclcpp::ParameterValue;
+  using Sensors = std::vector<std::string>;
+  EXPECT_TRUE(Refuses("enable_button", Value(-1)));
+  EXPECT_TRUE(Refuses("joy_timeout", Value(0.0)));
+  EXPECT_TRUE(Refuses("nav_timeout", Value(-1.0)));
+  EXPECT_TRUE(Refuses("sensor_timeout", Value(0.0)));
+  EXPECT_TRUE(Refuses("cancel_after", Value(0.0)));
+  EXPECT_TRUE(Refuses("release_time", Value(-0.1)));
+  EXPECT_TRUE(Refuses("sensor_confirm_count", Value(0)));
+  EXPECT_TRUE(Refuses("required_sensors", Value(Sensors{"/scan"})));
+  EXPECT_TRUE(Refuses("required_sensors", Value(Sensors{"/scan sensor_msgs/msg/LaserScan more"})));
+  EXPECT_TRUE(Refuses("required_sensors", Value(Sensors{"/scan sensor_msgs/msg/Nothing"})));
+}
+
+TEST(CmdVelArbiterSettings, AGoodSettingIsAccepted)
+{
+  using Value = rclcpp::ParameterValue;
+  using Sensors = std::vector<std::string>;
+  EXPECT_FALSE(Refuses("release_time", Value(0.0)));
+  EXPECT_FALSE(Refuses("required_sensors", Value(Sensors{""})));
+  EXPECT_FALSE(
+    Refuses(
+      "required_sensors",
+      Value(Sensors{"/scan sensor_msgs/msg/LaserScan", "/imu/data_raw sensor_msgs/msg/Imu"})));
 }
 
 int main(int argc, char ** argv)

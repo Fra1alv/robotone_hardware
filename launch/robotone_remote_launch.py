@@ -23,7 +23,7 @@ def generate_launch_description():
     teleop_launch_file = PathJoinSubstitution([
         FindPackageShare('robotone_teleop'), 'launch', 'robotone_teleop_launch.py'])
 
-    # Real-robot joystick speeds; the simulation uses robotone_teleop's own file.
+    # Gamepad buttons and speeds, the same file as on the robot.
     teleop_config_path = PathJoinSubstitution([
         FindPackageShare('robotone_hardware'), 'config', 'robotone_teleop.yaml'])
 

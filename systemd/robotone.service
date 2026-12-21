@@ -1,8 +1,6 @@
 # Starts the RobotOne stack when the robot's computer boots.
 #
-# Install on the robot (user khadas, workspace ~/robotone_ws):
-#   sudo cp ~/robotone_ws/src/robotone_hardware/systemd/robotone.service /etc/systemd/system/
-#   sudo systemctl daemon-reload && sudo systemctl enable --now robotone
+# Installed by robot_setup/on_robot.sh in the workspace (user khadas, workspace ~/robotone_ws).
 # Logs:  journalctl -u robotone -f
 # Stop:  sudo systemctl stop robotone   (needed before running the launch by hand)
 

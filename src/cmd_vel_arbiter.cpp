@@ -31,6 +31,7 @@
 #include <memory>
 #include <sstream>
 #include <stdexcept>
+#include <string>
 
 namespace robotone
 {
@@ -41,8 +42,10 @@ namespace
 constexpr const char * kNavActions[] = {
   "navigate_to_pose", "navigate_through_poses", "follow_waypoints"};
 constexpr double kMoving = 1e-3;        ///< m/s and rad/s, anything slower is a stop
-constexpr double kCancelAgain = 1.0;    ///< Seconds before a goal that still drives is cancelled again
-constexpr double kFreeTimeout = 0.3;     ///< Seconds the navigation stays out after a freeing command
+/// Seconds before a goal that still drives is cancelled again
+constexpr double kCancelAgain = 1.0;
+/// Seconds the navigation stays out after a freeing command
+constexpr double kFreeTimeout = 0.3;
 constexpr double kFreeSpeed = 0.10;      ///< m/s, the freeing move is never faster
 constexpr double kFreeTurn = 0.35;       ///< rad/s
 constexpr int kLogPeriod = 2000;        ///< Milliseconds between two equal warnings
@@ -58,6 +61,7 @@ CmdVelArbiter::CmdVelArbiter(const std::string & name, const rclcpp::NodeOptions
   config_.sensor_timeout = this->declare_parameter<double>("sensor_timeout", 1.0);
   config_.sensor_confirm_count = this->declare_parameter<int64_t>("sensor_confirm_count", 5);
   config_.cancel_after = this->declare_parameter<double>("cancel_after", 2.0);
+  CheckConfig();
 
   // Setup the publisher first: the subscriptions use it
   cmd_vel_pub_ = this->create_publisher<geometry_msgs::msg::TwistStamped>("cmd_vel_out", 10);
@@ -71,6 +75,10 @@ CmdVelArbiter::CmdVelArbiter(const std::string & name, const rclcpp::NodeOptions
     if (!entry.empty()) {
       AddSensor(entry);
     }
+  }
+  if (sensors_.empty()) {
+    RCLCPP_WARN(
+      this->get_logger(), "required_sensors is empty: the robot drives without checking a sensor");
   }
 
   // Setup the clients that cancel the navigation goals
@@ -88,7 +96,8 @@ CmdVelArbiter::CmdVelArbiter(const std::string & name, const rclcpp::NodeOptions
   nav_cmd_sub_ = this->create_subscription<geometry_msgs::msg::TwistStamped>(
     "cmd_vel_nav", 10, std::bind(&CmdVelArbiter::NavCommandCallBack, this, std::placeholders::_1));
   free_cmd_sub_ = this->create_subscription<geometry_msgs::msg::TwistStamped>(
-    "cmd_vel_free", 10, std::bind(&CmdVelArbiter::FreeCommandCallBack, this, std::placeholders::_1));
+    "cmd_vel_free", 10,
+    std::bind(&CmdVelArbiter::FreeCommandCallBack, this, std::placeholders::_1));
   localized_sub_ = this->create_subscription<std_msgs::msg::Bool>(
     "/localized", rclcpp::QoS(1).transient_local(),
     [this](const std_msgs::msg::Bool::ConstSharedPtr & msg) {localized_ = msg->data;});
@@ -97,6 +106,33 @@ CmdVelArbiter::CmdVelArbiter(const std::string & name, const rclcpp::NodeOptions
     [this](const std_msgs::msg::String::ConstSharedPtr & msg) {
       helped_ = msg->data == "waiting" || msg->data == "going on";
     });
+}
+
+void CmdVelArbiter::CheckConfig() const
+{
+  const auto positive = [](const char * name, double value) {
+      if (!(value > 0.0)) {
+        throw std::invalid_argument(
+                std::string(name) + " must be more than 0, got " + std::to_string(value));
+      }
+    };
+  if (config_.enable_button < 0) {
+    throw std::invalid_argument(
+            "enable_button must be 0 or more, got " + std::to_string(config_.enable_button));
+  }
+  positive("joy_timeout", config_.joy_timeout);
+  positive("nav_timeout", config_.nav_timeout);
+  positive("sensor_timeout", config_.sensor_timeout);
+  positive("cancel_after", config_.cancel_after);
+  if (!(config_.release_time >= 0.0)) {
+    throw std::invalid_argument(
+            "release_time must be 0 or more, got " + std::to_string(config_.release_time));
+  }
+  if (config_.sensor_confirm_count < 1) {
+    throw std::invalid_argument(
+            "sensor_confirm_count must be 1 or more, got " +
+            std::to_string(config_.sensor_confirm_count));
+  }
 }
 
 void CmdVelArbiter::AddSensor(const std::string & entry)
@@ -110,13 +146,17 @@ void CmdVelArbiter::AddSensor(const std::string & entry)
 
   // The content does not matter, so any message type works without being decoded.
   const size_t index = sensors_.size();
-  sensor.subscription = this->create_generic_subscription(
-    sensor.topic, type, rclcpp::SensorDataQoS(),
-    [this, index](std::shared_ptr<rclcpp::SerializedMessage>) {
-      Sensor & sender = sensors_[index];
-      sender.count = Recent(sender.last, config_.sensor_timeout) ? sender.count + 1 : 1;
-      sender.last = steady_clock_.now();
-    });
+  try {
+    sensor.subscription = this->create_generic_subscription(
+      sensor.topic, type, rclcpp::SensorDataQoS(),
+      [this, index](std::shared_ptr<rclcpp::SerializedMessage>) {
+        Sensor & sender = sensors_[index];
+        sender.count = Recent(sender.last, config_.sensor_timeout) ? sender.count + 1 : 1;
+        sender.last = steady_clock_.now();
+      });
+  } catch (const std::exception & e) {
+    throw std::invalid_argument("required_sensors: '" + entry + "': " + e.what());
+  }
   sensors_.push_back(sensor);
 }
 

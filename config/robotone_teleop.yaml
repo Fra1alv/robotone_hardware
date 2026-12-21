@@ -1,5 +1,7 @@
-# Joystick driving on the real robot. The simulation uses robotone_teleop/config/teleop_config.yaml.
-robotone_teleop_node:
+# Joystick driving on the robot, real and simulated.
+# For every node that gets this file: robotone_teleop_node (on the PC) reads all of it, cmd_vel_arbiter
+# (on the robot) only enable_button, so the button is written in one place.
+/**:
   ros__parameters:
     # Goes through cmd_vel_arbiter, which shares the robot between joystick and navigation.
     topic_name: /cmd_vel_joy

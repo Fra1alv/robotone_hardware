@@ -1,5 +1,5 @@
-# Controllers for the real RobotOne (robotone_hardware/RobotoneSystem + RoboClaw).
-# Simulation uses robotone_controller/config/controllers.yaml instead.
+# Controllers for the real RobotOne (robotone_hardware/RobotoneSystem + RoboClaw), and for the
+# simulation of it (tools/sim.sh).
 controller_manager:
   ros__parameters:
     update_rate: 50  # Hz. Each cycle is 2 serial transactions with the RoboClaw.
@@ -38,9 +38,9 @@ diff_drive_controller:
     open_loop: false
     position_feedback: true
     # Without the IMU the controller publishes odom -> base_link itself. With imu:=true the launch
-    # file sets this to false (with_imu.yaml), and the filter does it. SLAM: always ekf:=false.
+    # file sets this to false (with_imu.yaml), and the filter does it. Never both.
     enable_odom_tf: true
-    cmd_vel_timeout: 0.5   # stop if teleop/Nav2 stop publishing
+    cmd_vel_timeout: 0.5   # stop if cmd_vel_arbiter stops publishing
     # Conservative limits for first runs on the real robot. Raise them once it drives well.
     linear.x.max_velocity: 0.35  # left side tops out at ~0.40 m/s (QPPS 1500)
     linear.x.min_velocity: -0.35

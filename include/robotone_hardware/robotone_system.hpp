@@ -147,6 +147,7 @@ private:
   std::array<double, 2> max_velocity_{{0.0, 0.0}};  ///< rad/s, per side, from the QPPS setting
   std::array<int32_t, 2> last_counts_{{0, 0}};  ///< per RoboClaw channel (M1, M2)
   bool have_counts_{false};
+  double since_counts_s_{0.0};  ///< Seconds since the last good encoder reading.
   int read_errors_{0};   ///< Consecutive failed reads.
   int write_errors_{0};  ///< Consecutive failed writes.
   uint32_t last_status_{0};

@@ -79,6 +79,7 @@ public:
    *
    * @param name Name of ROS2 node
    * @param options Options of the ROS2 node
+   * @throws std::invalid_argument if a setting makes no sense
    */
   explicit IdleManager(
     const std::string & name, const rclcpp::NodeOptions & options = rclcpp::NodeOptions());
@@ -98,6 +99,9 @@ private:
     std::string idle_governor;     ///< Processor governor while he sleeps, "" to leave it alone.
     std::string awake_governor;    ///< Processor governor while he is awake. Needs sudo.
   };
+
+  /// Throws std::invalid_argument with a clear text if a setting makes no sense.
+  void CheckConfig() const;
 
   /// Every half second: goes idle or to sleep, and looks after the LiDAR and a waiting goal.
   void Tick();

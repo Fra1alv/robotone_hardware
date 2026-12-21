@@ -40,7 +40,7 @@ target_link_libraries(${PROJECT_NAME} PUBLIC
 pluginlib_export_plugin_description_file(hardware_interface robotone_hardware.xml)
 
 # IMU
-add_executable(imu_node src/imu_node.cpp)
+add_executable(imu_node src/imu.cpp src/imu_node.cpp)
 target_compile_features(imu_node PUBLIC cxx_std_17)
 target_include_directories(imu_node PRIVATE include)
 target_link_libraries(imu_node rclcpp::rclcpp ${nav_msgs_TARGETS} ${sensor_msgs_TARGETS})
@@ -86,10 +86,14 @@ if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
   ament_add_gtest(test_roboclaw_serial test/test_roboclaw_serial.cpp)
   target_link_libraries(test_roboclaw_serial roboclaw_serial util)
+  ament_add_gtest(test_robotone_system test/test_robotone_system.cpp TIMEOUT 120)
+  target_link_libraries(test_robotone_system ${PROJECT_NAME} util)
   ament_add_gtest(test_wheel_guard test/test_wheel_guard.cpp)
   target_include_directories(test_wheel_guard PRIVATE include)
   ament_add_gtest(test_gyro_bias test/test_gyro_bias.cpp)
   target_include_directories(test_gyro_bias PRIVATE include)
+  ament_add_gtest(test_imu_sample test/test_imu_sample.cpp)
+  target_include_directories(test_imu_sample PRIVATE include)
   ament_add_gtest(test_cmd_vel_arbiter test/test_cmd_vel_arbiter.cpp src/cmd_vel_arbiter.cpp)
   target_include_directories(test_cmd_vel_arbiter PRIVATE include)
   target_link_libraries(test_cmd_vel_arbiter rclcpp::rclcpp
@@ -104,14 +108,16 @@ if(BUILD_TESTING)
   ament_add_gtest(test_lidar_motor test/test_lidar_motor.cpp src/lidar_motor.cpp)
   target_include_directories(test_lidar_motor PRIVATE include)
   target_link_libraries(test_lidar_motor util)
+  target_compile_definitions(test_lidar_motor PRIVATE
+    SETTINGS_FILE="${CMAKE_CURRENT_SOURCE_DIR}/config/ydlidar_x4.yaml")
   ament_add_gtest(test_floor_test test/test_floor_test.cpp src/floor_test.cpp TIMEOUT 120)
   target_include_directories(test_floor_test PRIVATE include)
   target_link_libraries(test_floor_test rclcpp::rclcpp
     ${geometry_msgs_TARGETS} ${nav_msgs_TARGETS} ${sensor_msgs_TARGETS} ${std_srvs_TARGETS})
 
   find_package(ament_lint_auto REQUIRED)
+  # The copyright check does not know the wording of the GPL notice in these files.
   set(ament_cmake_copyright_FOUND TRUE)
-  set(ament_cmake_cpplint_FOUND TRUE)
   # Formatting linters follow the style of the other RobotOne packages, not ament's.
   set(ament_cmake_uncrustify_FOUND TRUE)
   set(ament_cmake_flake8_FOUND TRUE)

@@ -1,4 +1,5 @@
-"""Bring up the real RobotOne: URDF, ros2_control with the RoboClaw, controllers, LiDAR, teleop.
+"""
+Bring up the real RobotOne: URDF, ros2_control with the RoboClaw, controllers, LiDAR, teleop.
 
 Runs on the robot, started by systemd/robotone_start.sh (service robotone).
 sim:=true runs the same programs on the PC around Gazebo (robotone_gazebo robotone_sim_launch.py): Gazebo is then the
@@ -68,7 +69,7 @@ def generate_launch_description():
     teleop_launch_file = PathJoinSubstitution([
         FindPackageShare('robotone_teleop'), 'launch', 'robotone_teleop_launch.py'])
 
-    # Real-robot joystick speeds; the simulation uses robotone_teleop's own file.
+    # Gamepad buttons and speeds. The arbiter reads the enable button from the same file.
     teleop_config_path = PathJoinSubstitution([
         FindPackageShare('robotone_hardware'), 'config', 'robotone_teleop.yaml'])
 
@@ -202,7 +203,7 @@ def generate_launch_description():
             ('cmd_vel_free', '/cmd_vel_free'),
             ('cmd_vel_out', '/diff_drive_controller/cmd_vel'),
         ],
-        parameters=[sim_time],
+        parameters=[teleop_config_path, sim_time],
         respawn=True,
         respawn_delay=1.0,
         condition=IfCondition(LaunchConfiguration('arbiter')),
@@ -229,8 +230,9 @@ def generate_launch_description():
         name='ydlidar_ros2_driver_node',
         output='screen',
         parameters=[LaunchConfiguration('lidar_config')],
-        # Spins the LiDAR up before every (re)start: the driver alone can get stuck.
-        prefix=[lidar_motor_start],
+        # Spins the LiDAR up before every (re)start: the driver alone can get stuck. It reads the
+        # serial port from the same settings file as the driver.
+        prefix=[lidar_motor_start, ' ', LaunchConfiguration('lidar_config')],
         respawn=True,
         respawn_delay=5.0,
         condition=IfCondition(LaunchConfiguration('lidar')),

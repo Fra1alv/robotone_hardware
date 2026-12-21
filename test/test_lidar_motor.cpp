@@ -34,6 +34,8 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <fstream>
+#include <sstream>
 #include <string>
 #include <thread>
 #include <vector>
@@ -120,6 +122,29 @@ TEST(LidarMotor, GivesUpAfterTwoAttempts)
   EXPECT_FALSE(LidarMotor(lidar.port).Start());
   std::this_thread::sleep_for(std::chrono::milliseconds(50));
   EXPECT_EQ(lidar.commands, (std::vector<uint8_t>{0x65, 0x60, 0x65, 0x65, 0x60, 0x65}));
+}
+
+TEST(LidarMotor, PortFromSettings)
+{
+  using robotone::hardware::PortFromSettings;
+  std::istringstream plain(
+    "ydlidar_ros2_driver_node:\n  ros__parameters:\n    port: /dev/ttyUSB0\n"
+    "    baudrate: 128000\n");
+  EXPECT_EQ(PortFromSettings(plain), "/dev/ttyUSB0");
+  std::istringstream decorated(
+    "# port: /dev/wrong\n  support: 1\n  port:  \"/dev/lidar\"  # ours\r\n");
+  EXPECT_EQ(PortFromSettings(decorated), "/dev/lidar");
+  std::istringstream none("frame_id: lidar_link\nsupport_motor_dtr: true\n");
+  EXPECT_EQ(PortFromSettings(none), "");
+  std::istringstream empty("port:\n");
+  EXPECT_EQ(PortFromSettings(empty), "");
+}
+
+TEST(LidarMotor, TheRealSettingsFileNamesAPort)
+{
+  std::ifstream settings(SETTINGS_FILE);
+  ASSERT_TRUE(settings.is_open());
+  EXPECT_EQ(robotone::hardware::PortFromSettings(settings).rfind("/dev/", 0), 0u);
 }
 
 TEST(LidarMotor, NotConnected)

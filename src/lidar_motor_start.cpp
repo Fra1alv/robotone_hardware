@@ -25,32 +25,39 @@
  * robotone_bringup_launch.py uses this as the driver's prefix, so it also runs before every respawn.
  * The command runs even if the LiDAR did not spin up.
  *
- * Usage:  lidar_motor_start [command [arguments...]]
+ * The serial port is read from the settings file of the driver, so it is written in one place only.
+ *
+ * Usage:  lidar_motor_start settings.yaml [command [arguments...]]
  *
  */
 
 #include <unistd.h>
 
 #include <cstdio>
+#include <fstream>
+#include <iostream>
+#include <string>
 
 #include "robotone_hardware/lidar_motor.hpp"
 
-namespace
-{
-constexpr char kPort[] = "/dev/serial/by-id/"
-  "usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001-if00-port0";
-}
-
 int main(int argc, char * argv[])
 {
+  if (argc < 2) {
+    std::cout << "Usage: lidar_motor_start settings.yaml [command [arguments...]]" << std::endl;
+    return 2;
+  }
   bool started = false;
-  {
-    robotone::hardware::LidarMotor motor(kPort);
+  std::ifstream settings(argv[1]);
+  const std::string port = robotone::hardware::PortFromSettings(settings);
+  if (port.empty()) {
+    std::cout << "LiDAR motor start: no 'port:' in " << argv[1] << std::endl;
+  } else {
+    robotone::hardware::LidarMotor motor(port);
     started = motor.Start();
   }                             // the port is free again for the driver
-  if (argc > 1) {
-    execvp(argv[1], argv + 1);
-    std::perror(argv[1]);       // only comes back if that failed
+  if (argc > 2) {
+    execvp(argv[2], argv + 2);
+    std::perror(argv[2]);       // only comes back if that failed
     return 127;
   }
   return started ? 0 : 1;

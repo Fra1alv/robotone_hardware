@@ -33,6 +33,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <istream>
 #include <string>
 
 namespace robotone
@@ -53,6 +54,14 @@ private:
   int count_{0};
   uint8_t last_{0};
 };
+
+/**
+ * @brief Finds the serial port of the LiDAR in the settings of its driver (config/ydlidar_x4.yaml)
+ *
+ * @param settings The text of the settings file
+ * @return The value of the first "port:" line, or "" if there is none
+ */
+std::string PortFromSettings(std::istream & settings);
 
 /**
  * @brief The LiDAR at a serial port

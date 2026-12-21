@@ -71,6 +71,7 @@ public:
    *
    * @param name Name of ROS2 node
    * @param options Options of the ROS2 node
+   * @throws std::invalid_argument if a setting makes no sense
    */
   explicit CmdVelArbiter(
     const std::string & name, const rclcpp::NodeOptions & options = rclcpp::NodeOptions());
@@ -96,8 +97,11 @@ private:
     rclcpp::GenericSubscription::SharedPtr subscription;
   };
 
+  /// Throws std::invalid_argument with a clear text if a setting makes no sense.
+  void CheckConfig() const;
+
   /**
-   * @brief Subscribes to a required sensor.
+   * @brief Subscribes to a required sensor. Throws std::invalid_argument if the entry is wrong.
    *
    * @param entry The topic and its type, for example "/scan sensor_msgs/msg/LaserScan"
    */

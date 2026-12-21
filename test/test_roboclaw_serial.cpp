@@ -33,89 +33,14 @@
 #include <thread>
 #include <vector>
 
+#include "fake_roboclaw.hpp"
 #include "robotone_hardware/roboclaw_serial.hpp"
 
 using robotone::hardware::RoboclawSerial;
 
-namespace
-{
-using Bytes = std::vector<uint8_t>;
-
-Bytes with_crc(Bytes data)
-{
-  const uint16_t crc = RoboclawSerial::crc16(data.data(), data.size());
-  data.push_back(static_cast<uint8_t>(crc >> 8));
-  data.push_back(static_cast<uint8_t>(crc & 0xFF));
-  return data;
-}
-
-/// Simulated RoboClaw: the handler receives each request and returns the bytes to answer.
-class FakeRoboclaw
-{
-public:
-  using Handler = std::function<Bytes(const Bytes & request)>;
-
-  explicit FakeRoboclaw(Handler handler) : handler_(std::move(handler))
-  {
-    char name[256] = {};
-    if (::openpty(&master_, &slave_, name, nullptr, nullptr) != 0) {
-      throw std::runtime_error("openpty failed");
-    }
-    termios tty{};
-    ::tcgetattr(master_, &tty);
-    ::cfmakeraw(&tty);
-    ::tcsetattr(master_, TCSANOW, &tty);
-    path_ = name;
-    thread_ = std::thread([this]() { run(); });
-  }
-
-  ~FakeRoboclaw()
-  {
-    stop_ = true;
-    thread_.join();
-    ::close(master_);
-    ::close(slave_);
-  }
-
-  const std::string & path() const { return path_; }
-  std::vector<Bytes> requests() const { return requests_; }
-
-private:
-  void run()
-  {
-    Bytes request;
-    while (!stop_) {
-      pollfd pfd{master_, POLLIN, 0};
-      if (::poll(&pfd, 1, 5) <= 0) {
-        // A gap ends the packet, as the RoboClaw's inter byte timeout does.
-        if (!request.empty()) {
-          requests_.push_back(request);
-          const Bytes reply = handler_(request);
-          if (!reply.empty()) {
-            ssize_t ignored = ::write(master_, reply.data(), reply.size());
-            (void)ignored;
-          }
-          request.clear();
-        }
-        continue;
-      }
-      uint8_t buffer[64];
-      const ssize_t n = ::read(master_, buffer, sizeof(buffer));
-      if (n > 0) {
-        request.insert(request.end(), buffer, buffer + n);
-      }
-    }
-  }
-
-  Handler handler_;
-  int master_{-1};
-  int slave_{-1};
-  std::string path_;
-  std::thread thread_;
-  std::atomic<bool> stop_{false};
-  std::vector<Bytes> requests_;
-};
-}  // namespace
+using fake::Bytes;
+using fake::FakeRoboclaw;
+using fake::with_crc;
 
 TEST(RoboclawSerial, Crc16MatchesRealController)
 {
@@ -184,7 +109,8 @@ TEST(RoboclawSerial, DriveSpeedSendsFourBytesPerMotor)
 TEST(RoboclawSerial, ReadsSignedEncoderCounts)
 {
   FakeRoboclaw fake([](const Bytes & request) {
-    Bytes reply = with_crc({request[0], request[1], 0x00, 0x00, 0x01, 0x00, 0xFF, 0xFF, 0xFF, 0x9C});
+    Bytes reply = with_crc(
+      {request[0], request[1], 0x00, 0x00, 0x01, 0x00, 0xFF, 0xFF, 0xFF, 0x9C});
     return Bytes(reply.begin() + 2, reply.end());
   });
   RoboclawSerial roboclaw;
